@@ -1,17 +1,20 @@
 import secrets
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.clock import utc_now
 from app.commerce.cart import build_cart_view, cart_lines, clear_cart, get_or_create_cart, lines_hash
 from app.commerce.errors import CommerceError, not_found
+from app.config import get_settings
 from app.constants import CANCELLABLE_STATUSES, CONFIRMATION_TTL_MINUTES, HIGH_VALUE_LIMIT, OrderStatus
 from app.db.models import Confirmation, Order, OrderEvent, OrderItem, Restaurant, User
 from app.policy import check_dish, confirmation_problem, needs_high_value_ack
 from app.schemas import OrderEventView, OrderLine, OrderView, PreviewResult
+from app.simulator import catch_up
 
 CONFIRMATION_MESSAGES = {
     "not_found": "Confirmation id is not valid for this user. Call preview_order first.",
@@ -19,10 +22,6 @@ CONFIRMATION_MESSAGES = {
     "expired": "This confirmation id has expired. Call preview_order again and re-confirm with the user.",
     "cart_changed": "The cart changed after preview. Call preview_order again and re-confirm with the user.",
 }
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 def preview_instructions(high_value: bool) -> str:
@@ -166,12 +165,25 @@ async def order_view(session: AsyncSession, order: Order) -> OrderView:
     )
 
 
-async def track_order(session: AsyncSession, user: User, order_id: str) -> OrderView:
-    return await order_view(session, await load_order(session, user, order_id))
-
-
-async def cancel_order(session: AsyncSession, user: User, order_id: str) -> OrderView:
+async def load_current_order(
+    session: AsyncSession, user: User, order_id: str, now: datetime | None = None
+) -> Order:
     order = await load_order(session, user, order_id)
+    moved = await catch_up(
+        session, order.id, order.status, order.updated_at, now or utc_now(), get_settings().sim_tick_seconds
+    )
+    if not moved:
+        return order
+    await session.commit()
+    return await load_order(session, user, order_id)
+
+
+async def track_order(session: AsyncSession, user: User, order_id: str, now: datetime | None = None) -> OrderView:
+    return await order_view(session, await load_current_order(session, user, order_id, now))
+
+
+async def cancel_order(session: AsyncSession, user: User, order_id: str, now: datetime | None = None) -> OrderView:
+    order = await load_current_order(session, user, order_id, now)
     if order.status not in CANCELLABLE_STATUSES:
         raise CommerceError(
             "not_cancellable",

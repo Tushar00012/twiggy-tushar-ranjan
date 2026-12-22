@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.commerce.orders import utc_now
+from app.clock import utc_now
 from app.constants import ORDER_FLOW, OrderStatus
 from app.db.models import Order, OrderEvent
 
@@ -21,27 +21,46 @@ def next_status(status: str) -> OrderStatus | None:
     return ORDER_FLOW[ORDER_FLOW.index(OrderStatus(status)) + 1]
 
 
-async def advance_due_orders(
-    session: AsyncSession, now: datetime, min_age_seconds: int
-) -> list[tuple[uuid.UUID, OrderStatus]]:
-    cutoff = now - timedelta(seconds=min_age_seconds)
-    due = (
-        await session.execute(
-            select(Order.id, Order.status).where(Order.status.in_(ACTIVE_STATUSES), Order.updated_at <= cutoff)
-        )
-    ).all()
+async def catch_up(
+    session: AsyncSession,
+    order_id: uuid.UUID,
+    status: str,
+    updated_at: datetime,
+    now: datetime,
+    tick_seconds: int,
+) -> list[OrderStatus]:
+    step = timedelta(seconds=tick_seconds)
     moved = []
-    for order_id, status in due:
-        target = next_status(status)
+    while status in ACTIVE_STATUSES and updated_at + step <= now:
+        target, stamp = next_status(status), updated_at + step
         claimed = await session.scalar(
             update(Order)
             .where(Order.id == order_id, Order.status == status)
-            .values(status=target, updated_at=now)
+            .values(status=target, updated_at=stamp)
             .returning(Order.id)
         )
-        if claimed is not None:
-            session.add(OrderEvent(order_id=order_id, status=target))
-            moved.append((order_id, target))
+        if claimed is None:
+            break
+        session.add(OrderEvent(order_id=order_id, status=target, created_at=stamp))
+        status, updated_at = target, stamp
+        moved.append(target)
+    return moved
+
+
+async def advance_due_orders(
+    session: AsyncSession, now: datetime, tick_seconds: int
+) -> list[tuple[uuid.UUID, OrderStatus]]:
+    cutoff = now - timedelta(seconds=tick_seconds)
+    due = (
+        await session.execute(
+            select(Order.id, Order.status, Order.updated_at).where(
+                Order.status.in_(ACTIVE_STATUSES), Order.updated_at <= cutoff
+            )
+        )
+    ).all()
+    moved = []
+    for order_id, status, updated_at in due:
+        moved.extend((order_id, target) for target in await catch_up(session, order_id, status, updated_at, now, tick_seconds))
     await session.commit()
     return moved
 

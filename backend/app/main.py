@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     stop = asyncio.Event()
     task = None
-    if settings.simulator_enabled:
+    if settings.simulator_enabled and not settings.serverless:
         task = asyncio.create_task(run_simulator(SessionLocal, settings.sim_tick_seconds, stop))
     async with mcp.session_manager.run():
         yield

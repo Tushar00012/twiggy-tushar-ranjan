@@ -31,6 +31,7 @@ router = APIRouter()
 
 FINAL_STATUSES = {OrderStatus.DELIVERED, OrderStatus.CANCELLED}
 KEEP_ALIVE_SECONDS = 15
+RECONNECT_MS = 2000
 
 
 @router.get("/restaurants", response_model=SearchResult, tags=["catalog"])
@@ -116,10 +117,12 @@ async def stream(
     factory: async_sessionmaker = Depends(get_session_factory),
 ) -> StreamingResponse:
     await track_order(session, user, order_id)
-    poll_seconds = get_settings().stream_poll_seconds
+    settings = get_settings()
+    poll_seconds, max_seconds = settings.stream_poll_seconds, settings.stream_max_seconds
 
     async def events() -> AsyncIterator[str]:
-        last_status, quiet = None, 0.0
+        yield f"retry: {RECONNECT_MS}\n\n"
+        last_status, quiet, elapsed = None, 0.0, 0.0
         while True:
             async with factory() as poll_session:
                 view = await track_order(poll_session, user, order_id)
@@ -128,11 +131,15 @@ async def stream(
                 yield sse("status", view.model_dump_json())
             if view.status in FINAL_STATUSES:
                 return
+            if elapsed >= max_seconds:
+                yield sse("reconnect", "{}")
+                return
             if quiet >= KEEP_ALIVE_SECONDS:
                 quiet = 0.0
                 yield ": keep-alive\n\n"
             await asyncio.sleep(poll_seconds)
             quiet += poll_seconds
+            elapsed += poll_seconds
 
     return StreamingResponse(
         events(),

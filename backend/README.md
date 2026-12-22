@@ -125,18 +125,35 @@ Add to `claude_desktop_config.json` (Settings → Developer → Edit Config), th
 }
 ```
 
-## Deploy (Railway)
+## Deploy (Vercel)
 
-1. New project → Deploy from GitHub repo → set **Root Directory** to `backend`.
-2. Variables: `DATABASE_URL` (Supabase session pooler), `JWT_SECRET` (long random string), `CORS_ORIGINS` (your Genie URL).
-3. Railway runs the `Procfile` and gives a public `https://…up.railway.app` URL. The MCP endpoint is that URL plus `/mcp`.
+1. Push the repo to GitHub.
+2. Vercel → **Add New → Project** → import the repo → **Root Directory**: `backend`. The framework preset is detected as FastAPI and the app is found at `app/main.py`.
+3. Environment variables:
 
-The order simulator runs inside the web process, so keep a single instance.
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | Supabase **Transaction pooler** connection string (port 6543) |
+   | `JWT_SECRET` | Long random string |
+   | `CORS_ORIGINS` | Genie URL(s), comma-separated |
+
+4. **Deploy**. The MCP endpoint is `https://<project>.vercel.app/mcp`.
+
+On Vercel (detected through the `VERCEL` environment variable) the app uses no connection pool and does not start the background simulator loop; orders advance when they are read (see below). `vercel.json` allows up to 300 s per request and keeps tests out of the bundle.
+
+Any always-on host also works: the `Procfile` starts `uvicorn` with the background simulator loop.
 
 ## Order simulator
 
-Runs inside the app and moves each order one step every `SIM_TICK_SECONDS` (default 15):
-PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. Cancelled orders stop. Set `SIMULATOR_ENABLED=false` to turn it off.
+Each order moves one step every `SIM_TICK_SECONDS` (default 15):
+PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. Cancelled orders stop.
+
+Status is a function of time, so it is updated in two ways that give the same result:
+
+- **On read:** tracking, streaming or cancelling an order first applies every step that is due, with each event time-stamped when it was due. This is what drives orders on serverless hosts.
+- **Background loop:** on an always-on server, a loop applies due steps every tick, so the log shows progress live. Set `SIMULATOR_ENABLED=false` to turn it off.
+
+The live stream (`/api/orders/{id}/stream`) closes after `STREAM_MAX_SECONDS` (default 240) with a `reconnect` event; browsers reconnect automatically after 2 seconds.
 
 ## Test
 
@@ -160,7 +177,8 @@ app/
 ├── config.py         settings from .env
 ├── auth.py           password hashing, JWT tokens, bearer check
 ├── accounts.py       signup, login, eval users, profile updates
-├── simulator.py      order status simulator
+├── simulator.py      order status simulator (background loop + catch-up on read)
+├── clock.py          current UTC time
 ├── mcp_server.py     MCP server: 8 tools at /mcp with bearer auth
 ├── api/              REST routes
 ├── constants.py      diets, statuses, limits, city centres

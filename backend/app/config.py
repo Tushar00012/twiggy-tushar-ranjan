@@ -1,8 +1,9 @@
+import os
 from functools import lru_cache
 from typing import Annotated
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -18,6 +19,8 @@ class Settings(BaseSettings):
     simulator_enabled: bool = True
     sim_tick_seconds: int = 15
     stream_poll_seconds: float = 2.0
+    stream_max_seconds: float = 240.0
+    serverless: bool = Field(default_factory=lambda: bool(os.environ.get("VERCEL")))
     # NoDecode: let split_origins parse the comma-separated string instead of JSON
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
 
