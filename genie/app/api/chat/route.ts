@@ -1,0 +1,50 @@
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { convertToModelMessages, generateText, stepCountIs, streamText, type UIMessage } from "ai";
+import { createGenie } from "@/lib/agent";
+import { fetchProfile } from "@/lib/backend";
+import { GENIE_MODEL, MAX_AGENT_STEPS } from "@/lib/config";
+import { buildEvalReport } from "@/lib/evalReport";
+import { systemPrompt } from "@/lib/prompt";
+import { readToken, unauthorized } from "@/lib/session";
+
+export const maxDuration = 60;
+
+const google = createGoogleGenerativeAI();
+
+export async function POST(request: Request) {
+  const token = await readToken(request);
+  if (!token) return unauthorized();
+  const profile = await fetchProfile(token);
+  if (!profile) return unauthorized();
+  if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
+    return Response.json({ error: "Genie is not configured: set GOOGLE_GENERATIVE_AI_API_KEY on the server." }, { status: 503 });
+  }
+
+  const { messages } = (await request.json()) as { messages: UIMessage[] };
+  const genie = await createGenie(token, messages);
+  const settings = {
+    model: google(GENIE_MODEL),
+    system: systemPrompt(profile),
+    messages: await convertToModelMessages(messages),
+    tools: genie.tools,
+    stopWhen: stepCountIs(MAX_AGENT_STEPS),
+  };
+
+  if (request.headers.get("x-genie-mode") === "eval") {
+    const startedAt = Date.now();
+    try {
+      return Response.json(buildEvalReport(await generateText(settings), startedAt));
+    } finally {
+      await genie.close();
+    }
+  }
+
+  const result = streamText({
+    ...settings,
+    onFinish: () => genie.close(),
+    onError: () => genie.close(),
+  });
+  return result.toUIMessageStreamResponse({
+    onError: (error) => (error instanceof Error ? error.message.slice(0, 200) : "Genie hit a problem. Please try again."),
+  });
+}

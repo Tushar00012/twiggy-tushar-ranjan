@@ -1,0 +1,60 @@
+export type Diet = "veg" | "jain" | "eggetarian" | "nonveg";
+
+export type Profile = {
+  id: string;
+  email: string | null;
+  name: string | null;
+  diet: Diet;
+  allergens: string[];
+  budget: number;
+  city: string;
+  address: string;
+  lat: number;
+  lng: number;
+};
+
+export type CartLine = {
+  dish_id: string;
+  name: string;
+  price: number;
+  quantity: number;
+  line_total: number;
+  checks: string[];
+};
+
+export type Cart = {
+  restaurant_id: string | null;
+  restaurant_name: string | null;
+  items: CartLine[];
+  subtotal: number;
+  eta_minutes: number | null;
+  budget: number;
+  over_budget: boolean;
+  needs_high_value_ack: boolean;
+};
+
+export type Preview = {
+  confirmation_id: string;
+  expires_at: string;
+  cart: Cart;
+  total: number;
+  eta_minutes: number;
+  delivery_address: string;
+  needs_high_value_ack: boolean;
+  instructions: string;
+};
+
+export type OrderEvent = { status: string; at: string };
+
+export type Order = {
+  order_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  status: string;
+  total: number;
+  eta_minutes: number;
+  delivery_address: string;
+  items: { dish_id: string; name: string; price: number; quantity: number }[];
+  events: OrderEvent[];
+  placed_at: string;
+};
