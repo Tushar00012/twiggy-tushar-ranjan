@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { DIET_LABEL, rupees } from "@/lib/format";
 import { useSpeechOutput, useVoiceRecorder } from "@/lib/speech";
 import { applyDrafts, useCartEdits } from "@/lib/cartEdits";
-import { latestCart, orderFrom, previewFrom } from "@/lib/toolView";
+import { latestCartUpdate, orderFrom, previewFrom } from "@/lib/toolView";
 import type { Cart, Profile } from "@/lib/types";
 import mascot from "@/public/twiggy-genie.webp";
 import CartPanel from "./CartPanel";
@@ -131,7 +131,11 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   });
   const { editCount } = cartEdits;
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+  const [showJump, setShowJump] = useState(false);
   const cartDialogRef = useRef<HTMLDialogElement>(null);
   const preferencesRef = useRef<HTMLDialogElement>(null);
   const [ordersVersion, setOrdersVersion] = useState(0);
@@ -170,14 +174,26 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
     if (last?.role === "assistant") speechRef.current?.feed(messageText(last));
   }, [messages]);
 
+  const toolCart = latestCartUpdate(messages);
+  const [appliedToolCart, setAppliedToolCart] = useState<string | null>(null);
+  if (toolCart && toolCart.id !== appliedToolCart) {
+    setAppliedToolCart(toolCart.id);
+    setServerCart(toolCart.cart);
+  }
+  const toolCartRef = useRef<string | null>(null);
+  useEffect(() => {
+    toolCartRef.current = appliedToolCart;
+  }, [appliedToolCart]);
+
   useEffect(() => {
     if (status !== "ready") return;
     let cancelled = false;
     const editsAtStart = editCount();
+    const toolCartAtStart = toolCartRef.current;
     fetch("/api/cart")
       .then((response) => (response.ok ? response.json() : null))
       .then((cart) => {
-        if (!cancelled && cart && editCount() === editsAtStart) setServerCart(cart as Cart);
+        if (!cancelled && cart && editCount() === editsAtStart && toolCartRef.current === toolCartAtStart) setServerCart(cart as Cart);
       })
       .catch(() => undefined);
     return () => {
@@ -186,11 +202,39 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   }, [status, messages.length, editCount]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, status]);
+    const scroller = scrollerRef.current;
+    const content = contentRef.current;
+    if (!scroller || !content) return;
+    const follow = () => {
+      if (pinnedRef.current) scroller.scrollTop = scroller.scrollHeight;
+    };
+    const observer = new ResizeObserver(follow);
+    observer.observe(content);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
 
-  const baseCart = busy ? latestCart(messages) ?? serverCart : serverCart ?? latestCart(messages);
-  const cart = applyDrafts(baseCart, cartEdits.drafts);
+  const onChatScroll = () => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const top = scroller.scrollTop;
+    const movedUp = top < lastScrollTopRef.current - 2;
+    lastScrollTopRef.current = top;
+    const atBottom = scroller.scrollHeight - top - scroller.clientHeight < 48;
+    if (atBottom) pinnedRef.current = true;
+    else if (movedUp) pinnedRef.current = false;
+    setShowJump(!pinnedRef.current);
+  };
+
+  const jumpToLatest = (smooth = true) => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    pinnedRef.current = true;
+    setShowJump(false);
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+  };
+
+  const cart = applyDrafts(serverCart, cartEdits.drafts);
   const lastMessage = messages[messages.length - 1];
   const announcement = status === "ready" && lastMessage?.role === "assistant" ? messageText(lastMessage).slice(0, 400) : "";
   const cartCount = (cart?.items ?? []).reduce((sum, item) => sum + item.quantity, 0);
@@ -206,6 +250,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
     const value = text.trim();
     if (!value || busy) return;
     speech.stop();
+    jumpToLatest(false);
     voiceTurn.current = viaVoice;
     if (viaVoice && voiceReplies) speech.begin();
     const cartEdited = cartEditedRef.current;
@@ -323,8 +368,8 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
 
       <div className="mx-auto grid min-h-0 w-full max-w-[1440px] flex-1 gap-4 p-3 sm:p-4 lg:grid-cols-[1fr_360px] lg:gap-5 lg:p-5">
         <main className="flex min-h-0 flex-col overflow-hidden rounded-3xl bg-white shadow-[0_10px_40px_-20px_rgba(27,94,43,0.25)] ring-1 ring-black/5">
-          <div className="relative min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6">
+          <div ref={scrollerRef} onScroll={onChatScroll} className="relative min-h-0 flex-1 overflow-y-auto">
+            <div ref={contentRef} className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6">
               {notice && (
                 <p role="status" className="rounded-2xl bg-[#E5F3E7] px-4 py-3 text-sm font-medium text-[#1B5E2B] ring-1 ring-[#1E7B34]/20">
                   ✓ {notice}
@@ -395,8 +440,19 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
                   </button>
                 </div>
               )}
-              <div ref={bottomRef} />
             </div>
+            {showJump && messages.length > 0 && (
+              <div className="pointer-events-none sticky bottom-3 flex h-0 justify-center">
+                <button
+                  type="button"
+                  onClick={() => jumpToLatest()}
+                  className="pointer-events-auto -translate-y-full rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#1E7B34] shadow-[0_6px_20px_-6px_rgba(15,23,42,0.35)] ring-1 ring-[#1E7B34]/25 hover:bg-[#F3FAF4] focus-visible:outline-2 focus-visible:outline-[#1E7B34]"
+                >
+                  <span aria-hidden>↓ </span>Latest
+                  <span className="sr-only"> messages</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <form onSubmit={onSubmit} className="border-t border-slate-100 bg-white px-3 pb-3 pt-3 sm:px-6">

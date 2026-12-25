@@ -5,13 +5,16 @@ import { useRef, useState, type FormEvent, type ReactNode, type Ref } from "reac
 import type { Profile } from "@/lib/types";
 import mascot from "@/public/twiggy-genie.webp";
 import PreferenceFields, { type Preferences } from "./PreferenceFields";
+import VerifyEmail from "./VerifyEmail";
 
 const PERKS = ["Only dishes safe for your diet and allergies", "Always asks before it places an order", "Live tracking right to your door"];
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Mode = "login" | "signup";
 type Errors = Partial<Record<"email" | "password", string>>;
-type ApiError = { detail?: string | { msg?: string }[]; message?: string };
+type ApiError = { detail?: string | { msg?: string }[]; message?: string; error?: string; details?: { email?: string; code_sent?: boolean; suggestion?: string } };
+type EmailCheck = { ok: boolean; reason?: string | null; message?: string | null; suggestion?: string | null };
+type Pending = { email: string; notice: string };
 
 function errorMessage(body: ApiError, fallback: string): string {
   if (typeof body.detail === "string") return body.detail;
@@ -31,9 +34,11 @@ type TextFieldProps = {
   optional?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   trailing?: ReactNode;
+  onBlur?: () => void;
+  extra?: ReactNode;
 };
 
-function TextField({ id, label, value, onChange, type = "text", autoComplete, hint, error, optional, inputRef, trailing }: TextFieldProps) {
+function TextField({ id, label, value, onChange, type = "text", autoComplete, hint, error, optional, inputRef, trailing, onBlur, extra }: TextFieldProps) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
     <div>
@@ -49,6 +54,7 @@ function TextField({ id, label, value, onChange, type = "text", autoComplete, hi
           value={value}
           autoComplete={autoComplete}
           onChange={(event) => onChange(event.target.value)}
+          onBlur={onBlur}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           className={`h-12 w-full rounded-xl border bg-white px-4 text-[15px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-4 ${
@@ -68,6 +74,7 @@ function TextField({ id, label, value, onChange, type = "text", autoComplete, hi
           </p>
         )
       )}
+      {extra}
     </div>
   );
 }
@@ -83,6 +90,9 @@ export default function AuthForm({ onAuthed }: { onAuthed: (profile: Profile) =>
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const checkedRef = useRef<{ email: string; result: EmailCheck } | null>(null);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -97,6 +107,8 @@ export default function AuthForm({ onAuthed }: { onAuthed: (profile: Profile) =>
   function switchMode(next: Mode) {
     setMode(next);
     setStep(1);
+    setPending(null);
+    setSuggestion(null);
     setErrors({});
     setFormError("");
     focusHeading();
@@ -110,6 +122,44 @@ export default function AuthForm({ onAuthed }: { onAuthed: (profile: Profile) =>
 
   function clearError(field: keyof Errors) {
     if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }));
+  }
+
+  async function checkEmail(value: string): Promise<EmailCheck> {
+    const trimmed = value.trim().toLowerCase();
+    if (checkedRef.current?.email === trimmed) return checkedRef.current.result;
+    try {
+      const response = await fetch("/api/auth/check-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: trimmed }),
+      });
+      if (!response.ok) return { ok: true };
+      const result = (await response.json()) as EmailCheck;
+      checkedRef.current = { email: trimmed, result };
+      return result;
+    } catch {
+      return { ok: true };
+    }
+  }
+
+  async function reviewEmail(value: string): Promise<boolean> {
+    if (!isSignup || !EMAIL_PATTERN.test(value.trim())) return true;
+    const result = await checkEmail(value);
+    if (value !== emailRef.current?.value) return true;
+    setSuggestion(result.suggestion ?? null);
+    if (!result.ok) {
+      setErrors((current) => ({ ...current, email: result.message ?? "Enter an email address you can receive mail at" }));
+      return false;
+    }
+    return true;
+  }
+
+  function applySuggestion() {
+    if (!suggestion) return;
+    setEmail(suggestion);
+    setSuggestion(null);
+    clearError("email");
+    emailRef.current?.focus();
   }
 
   function validateAccount(): boolean {
@@ -136,12 +186,24 @@ export default function AuthForm({ onAuthed }: { onAuthed: (profile: Profile) =>
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = await response.json().catch(() => ({}));
+      const data = (await response.json().catch(() => ({}))) as ApiError & { profile?: Profile; status?: string; email?: string };
+      if (response.status === 202 && data.status === "verification_required") {
+        setPending({ email: data.email ?? email.trim(), notice: "" });
+        return;
+      }
+      if (response.status === 403 && data.error === "email_not_verified") {
+        setPending({
+          email: data.details?.email ?? email.trim(),
+          notice: data.details?.code_sent ? "Your email isn't verified yet, so we've sent you a new code" : "Your email isn't verified yet. Use the code we sent you",
+        });
+        return;
+      }
       if (!response.ok) {
         const message = errorMessage(data, isSignup ? "We couldn't create your account. Please try again" : "We couldn't log you in. Please try again");
         if (isSignup && /email/i.test(message)) {
           setStep(1);
           setErrors({ email: message });
+          setSuggestion(data.details?.suggestion ?? null);
           requestAnimationFrame(() => emailRef.current?.focus());
         } else {
           setFormError(message);
@@ -156,7 +218,7 @@ export default function AuthForm({ onAuthed }: { onAuthed: (profile: Profile) =>
     }
   }
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     if (isSignup && step === 2) {
@@ -164,8 +226,18 @@ export default function AuthForm({ onAuthed }: { onAuthed: (profile: Profile) =>
       return;
     }
     if (!validateAccount()) return;
-    if (isSignup) goToStep(2);
-    else void send();
+    if (!isSignup) {
+      void send();
+      return;
+    }
+    setBusy(true);
+    const emailOk = await reviewEmail(email);
+    setBusy(false);
+    if (!emailOk) {
+      emailRef.current?.focus();
+      return;
+    }
+    goToStep(2);
   }
 
   const heading = !isSignup ? "Welcome back" : step === 1 ? "Create your account" : "What should Genie know?";
@@ -183,6 +255,7 @@ export default function AuthForm({ onAuthed }: { onAuthed: (profile: Profile) =>
       : step === 1
         ? "Continue"
         : "Create account";
+  const busyLabel = isSignup && step === 1 ? "Checking email…" : primaryLabel;
   const tagline = (
     <>
       Wish for food. <span className="text-[#C2560C]">Genie brings it.</span>
@@ -223,6 +296,22 @@ export default function AuthForm({ onAuthed }: { onAuthed: (profile: Profile) =>
           </div>
 
           <div className="rounded-3xl bg-white p-6 shadow-[0_20px_60px_-20px_rgba(27,94,43,0.25)] ring-1 ring-black/5 sm:p-8">
+            {pending ? (
+              <VerifyEmail
+                key={pending.email}
+                email={pending.email}
+                notice={pending.notice}
+                onVerified={onAuthed}
+                onChangeEmail={() => {
+                  setPending(null);
+                  setStep(1);
+                  setPassword("");
+                  focusHeading();
+                  requestAnimationFrame(() => emailRef.current?.focus());
+                }}
+              />
+            ) : (
+            <>
             {isSignup && (
               <div className="mb-5 flex gap-1.5" aria-hidden>
                 {[1, 2].map((dot) => (
@@ -251,6 +340,25 @@ export default function AuthForm({ onAuthed }: { onAuthed: (profile: Profile) =>
                     autoComplete="email"
                     error={errors.email}
                     inputRef={emailRef}
+                    onBlur={() => void reviewEmail(email)}
+                    hint={isSignup ? "We'll send a code to check it's yours" : undefined}
+                    extra={
+                      isSignup &&
+                      suggestion &&
+                      suggestion !== email.trim().toLowerCase() && (
+                        <p className="mt-1.5 text-sm text-slate-700">
+                          Did you mean{" "}
+                          <button
+                            type="button"
+                            onClick={applySuggestion}
+                            className="font-semibold text-[#1E7B34] underline underline-offset-2 hover:text-[#17652A] focus-visible:outline-2 focus-visible:outline-[#1E7B34]"
+                          >
+                            {suggestion}
+                          </button>
+                          ?
+                        </p>
+                      )
+                    }
                   />
                   <TextField
                     id="password"
@@ -302,10 +410,12 @@ export default function AuthForm({ onAuthed }: { onAuthed: (profile: Profile) =>
                     busy ? "cursor-wait opacity-80" : ""
                   }`}
                 >
-                  {primaryLabel}
+                  {busy ? busyLabel : primaryLabel}
                 </button>
               </div>
             </form>
+            </>
+            )}
           </div>
 
           <p className="mt-6 text-center text-[15px] text-slate-600">

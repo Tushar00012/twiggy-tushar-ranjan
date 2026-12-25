@@ -106,17 +106,21 @@ function cartFromPart(part: ToolPart): Cart | null {
   return null;
 }
 
-export function latestCart(messages: UIMessage[]): Cart | null {
+export function latestCartUpdate(messages: UIMessage[]): { id: string; cart: Cart } | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const parts = messages[i].parts;
     for (let j = parts.length - 1; j >= 0; j -= 1) {
       const part = parts[j];
       if (part.type !== "dynamic-tool") continue;
       const cart = cartFromPart(part);
-      if (cart) return cart;
+      if (cart) return { id: part.toolCallId, cart };
     }
   }
   return null;
+}
+
+export function latestCart(messages: UIMessage[]): Cart | null {
+  return latestCartUpdate(messages)?.cart ?? null;
 }
 
 export function previewFrom(part: ToolPart): Preview | null {

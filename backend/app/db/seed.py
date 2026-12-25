@@ -7,7 +7,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.config import get_settings
-from app.db.models import Base, Dish, Restaurant
+from app.db.migrate import ensure_schema
+from app.db.models import Dish, Restaurant
 
 BATCH_SIZE = 500
 
@@ -36,8 +37,7 @@ async def count(maker: async_sessionmaker, model) -> int:
 
 
 async def seed_catalogue(engine: AsyncEngine, data_dir: Path) -> tuple[int, int]:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    await ensure_schema(engine)
     maker = async_sessionmaker(engine, expire_on_commit=False)
     await upsert(maker, Restaurant, load_json(data_dir / "restaurants.json"))
     await upsert(maker, Dish, load_json(data_dir / "dishes.json"))

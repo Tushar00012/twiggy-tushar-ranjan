@@ -4,7 +4,8 @@ import { storeToken } from "@/lib/session";
 export async function POST(request: Request) {
   const response = await backendFetch("/api/auth/signup", { method: "POST", body: await request.json() });
   if (!response.ok) return relay(response);
-  const { token, profile } = await response.json();
-  await storeToken(token);
-  return Response.json({ profile }, { status: 201 });
+  const data = await response.json();
+  if (!data.token) return Response.json(data, { status: response.status });
+  await storeToken(data.token);
+  return Response.json({ profile: data.profile }, { status: 201 });
 }

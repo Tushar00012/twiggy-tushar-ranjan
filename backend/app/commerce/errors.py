@@ -10,6 +10,16 @@ HTTP_STATUS = {
     "confirmation_invalid": 409,
     "high_value_ack_required": 409,
     "not_cancellable": 409,
+    "email_invalid": 422,
+    "email_not_verified": 403,
+    "already_verified": 409,
+    "code_invalid": 422,
+    "code_expired": 422,
+    "code_locked": 429,
+    "code_cooldown": 429,
+    "code_limit": 429,
+    "email_send_failed": 502,
+    "email_unavailable": 503,
 }
 
 

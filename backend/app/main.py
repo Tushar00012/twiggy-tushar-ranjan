@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import api_router
 from app.commerce.errors import CommerceError
 from app.config import get_settings
-from app.db.session import SessionLocal, get_session
+from app.db.migrate import ensure_schema
+from app.db.session import SessionLocal, engine, get_session
 from app.mcp_server import build_mcp_app, mcp
 from app.simulator import run_simulator
 
@@ -21,6 +22,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    try:
+        await ensure_schema(engine)
+    except Exception:
+        logging.getLogger(__name__).exception("Schema check failed; continuing")
     stop = asyncio.Event()
     task = None
     if settings.simulator_enabled and not settings.serverless:

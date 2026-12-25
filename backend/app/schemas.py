@@ -88,6 +88,28 @@ class AuthResponse(TokenResponse):
     profile: ProfileView
 
 
+class VerificationPending(BaseModel):
+    status: Literal["verification_required"] = "verification_required"
+    email: str
+    expires_in: int
+
+
+class VerifyRequest(BaseModel):
+    email: str = Field(max_length=255)
+    code: str = Field(pattern=r"^\s*\d{6}\s*$")
+
+
+class EmailRequest(BaseModel):
+    email: str = Field(max_length=255)
+
+
+class EmailCheckResult(BaseModel):
+    ok: bool
+    reason: str | None = None
+    message: str | None = None
+    suggestion: str | None = None
+
+
 class AddItemRequest(BaseModel):
     dish_id: str
     quantity: int = Field(default=1, ge=1, le=20)

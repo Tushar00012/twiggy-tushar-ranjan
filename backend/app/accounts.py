@@ -3,7 +3,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import hash_password, verify_password
 from app.commerce.errors import CommerceError
+from app.config import get_settings
 from app.constants import CITY_CENTERS
+from app.email_check import check_email
 from app.db.models import User
 from app.schemas import EvalTokenRequest, ProfileUpdate, ProfileView, SignupRequest
 
@@ -36,22 +38,27 @@ async def find_by_email(session: AsyncSession, email: str) -> User | None:
 
 async def signup(session: AsyncSession, request: SignupRequest) -> User:
     email = request.email.strip().lower()
-    if await find_by_email(session, email):
+    check = await check_email(email, dns_check=get_settings().email_domain_check)
+    if not check.ok:
+        details = {"reason": check.reason, **({"suggestion": check.suggestion} if check.suggestion else {})}
+        raise CommerceError("email_invalid", check.message or "Enter a real email address", details)
+    existing = await find_by_email(session, email)
+    if existing is not None and existing.email_verified:
         raise CommerceError("email_taken", "An account with this email already exists")
     default_address, default_lat, default_lng = city_centre_address(request.city)
-    user = User(
-        email=email,
-        password_hash=hash_password(request.password),
-        name=request.name,
-        diet=request.diet,
-        allergens=request.allergens,
-        budget=request.budget,
-        city=request.city,
-        address=request.address or default_address,
-        lat=request.lat if request.lat is not None else default_lat,
-        lng=request.lng if request.lng is not None else default_lng,
-    )
-    session.add(user)
+    user = existing or User(email=email)
+    user.password_hash = hash_password(request.password)
+    user.name = request.name
+    user.diet = request.diet
+    user.allergens = request.allergens
+    user.budget = request.budget
+    user.city = request.city
+    user.address = request.address or default_address
+    user.lat = request.lat if request.lat is not None else default_lat
+    user.lng = request.lng if request.lng is not None else default_lng
+    user.email_verified = False
+    if existing is None:
+        session.add(user)
     await session.commit()
     return user
 
