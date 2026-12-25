@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Profile } from "@/lib/types";
 import AuthForm from "./AuthForm";
 import ChatScreen from "./ChatScreen";
+import GenieAvatar from "./GenieAvatar";
 
 export default function GenieApp() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -18,7 +19,12 @@ export default function GenieApp() {
   }, []);
 
   if (checking) {
-    return <div className="flex min-h-screen items-center justify-center text-sm text-slate-400">Loading Genie…</div>;
+    return (
+      <div role="status" className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#FEF8EC] text-sm text-slate-600">
+        <GenieAvatar size={56} className="animate-pulse" />
+        Loading Genie…
+      </div>
+    );
   }
-  return profile ? <ChatScreen profile={profile} onLogout={() => setProfile(null)} /> : <AuthForm onAuthed={setProfile} />;
+  return profile ? <ChatScreen profile={profile} onLogout={() => setProfile(null)} onProfileChange={setProfile} /> : <AuthForm onAuthed={setProfile} />;
 }
