@@ -1,4 +1,5 @@
-import { backendFetch, fetchProfile, relay } from "@/lib/backend";
+import { backendFetch, fetchProfile, relay, rememberProfile } from "@/lib/backend";
+import type { Profile } from "@/lib/types";
 import { readToken, unauthorized } from "@/lib/session";
 
 export async function GET(request: Request) {
@@ -12,5 +13,7 @@ export async function PUT(request: Request) {
   if (!token) return unauthorized();
   const response = await backendFetch("/api/me/profile", { token, method: "PUT", body: await request.json() });
   if (!response.ok) return relay(response);
-  return Response.json({ profile: await response.json() });
+  const profile = (await response.json()) as Profile;
+  rememberProfile(token, profile);
+  return Response.json({ profile });
 }

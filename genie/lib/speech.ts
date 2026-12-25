@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { downsample, encodeWav, mergeChunks, rootMeanSquare } from "./audio";
 
 const VOICE_LANG = "en-IN";
-const SILENCE_AFTER_SPEECH_MS = 1300;
+const SILENCE_AFTER_SPEECH_MS = 1000;
 const NO_SPEECH_TIMEOUT_MS = 7000;
 const MAX_RECORDING_MS = 30000;
 const CALIBRATION_MS = 350;
@@ -210,28 +210,55 @@ function speakWithBrowser(text: string, onEnd: () => void): boolean {
   return true;
 }
 
+const MIN_SENTENCE_CHARS = 14;
+const MAX_SPOKEN_CHARS = 700;
+
+export function splitSentences(text: string, final: boolean): { ready: string[]; rest: string } {
+  const ready: string[] = [];
+  let start = 0;
+  for (const match of text.matchAll(/[.!?।]+(?=\s)|\n+/g)) {
+    const end = (match.index ?? 0) + match[0].length;
+    const sentence = text.slice(start, end).trim();
+    if (sentence.length >= MIN_SENTENCE_CHARS) {
+      ready.push(sentence);
+      start = end;
+    }
+  }
+  const rest = text.slice(start);
+  if (final && rest.trim()) return { ready: [...ready, rest.trim()], rest: "" };
+  return { ready, rest };
+}
+
 type OutputStatus = "idle" | "preparing" | "speaking";
+type Clip = { text: string; audio: Promise<Blob | null> };
 
 export function useSpeechOutput() {
   const [supported] = useState(() => typeof window !== "undefined" && (typeof window.Audio !== "undefined" || "speechSynthesis" in window));
   const [status, setStatus] = useState<OutputStatus>("idle");
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const urlRef = useRef<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const runRef = useRef(0);
+  const activeRef = useRef(false);
+  const finishedRef = useRef(false);
+  const playingRef = useRef(false);
+  const queueRef = useRef<Clip[]>([]);
+  const consumedRef = useRef(0);
+  const spokenCharsRef = useRef(0);
+  const naturalOffRef = useRef(false);
+  const controllerRef = useRef<AbortController | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playNextRef = useRef<(run: number) => Promise<void>>(async () => undefined);
 
   const release = useCallback(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    queueRef.current = [];
+    playingRef.current = false;
     if (audioRef.current) {
-      audioRef.current.onended = null;
-      audioRef.current.onerror = null;
-      audioRef.current.pause();
+      const audio = audioRef.current;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      URL.revokeObjectURL(audio.src);
       audioRef.current = null;
-    }
-    if (urlRef.current) {
-      URL.revokeObjectURL(urlRef.current);
-      urlRef.current = null;
     }
     if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
   }, []);
@@ -240,57 +267,137 @@ export function useSpeechOutput() {
 
   const stop = useCallback(() => {
     runRef.current += 1;
+    activeRef.current = false;
     release();
     setStatus("idle");
   }, [release]);
 
-  const speak = useCallback(
-    async (text: string) => {
-      const spoken = speakableText(text);
-      if (!supported || !spoken) return;
-      release();
-      runRef.current += 1;
-      const run = runRef.current;
-      const current = () => runRef.current === run;
-      const finished = () => {
-        if (current()) setStatus("idle");
+  const fetchAudio = useCallback(async (text: string, signal: AbortSignal): Promise<Blob | null> => {
+    if (naturalOffRef.current) return null;
+    const timeout = AbortSignal.timeout(NATURAL_VOICE_TIMEOUT_MS);
+    try {
+      const response = await fetch("/api/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+        signal: AbortSignal.any([signal, timeout]),
+      });
+      if (response.status === 503) naturalOffRef.current = true;
+      return response.ok ? await response.blob() : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const playNext = useCallback(
+    async (run: number): Promise<void> => {
+      if (runRef.current !== run) return;
+      const clip = queueRef.current.shift();
+      if (!clip) {
+        playingRef.current = false;
+        if (finishedRef.current) {
+          activeRef.current = false;
+          setStatus("idle");
+        }
+        return;
+      }
+      playingRef.current = true;
+      let advanced = false;
+      const next = () => {
+        if (advanced) return;
+        advanced = true;
+        void playNextRef.current(run);
       };
-      const fallback = () => {
-        if (!current()) return;
-        release();
-        setStatus(speakWithBrowser(spoken, finished) ? "speaking" : "idle");
+      let fellBack = false;
+      const sayWithBrowser = () => {
+        if (runRef.current !== run || advanced || fellBack) return;
+        fellBack = true;
+        if (audioRef.current) {
+          audioRef.current.onended = null;
+          audioRef.current.pause();
+          audioRef.current = null;
+        }
+        if (speakWithBrowser(clip.text, next)) setStatus("speaking");
+        else next();
       };
-      setStatus("preparing");
-      const controller = new AbortController();
-      abortRef.current = controller;
-      const timer = window.setTimeout(() => controller.abort(), NATURAL_VOICE_TIMEOUT_MS);
+      const blob = await clip.audio;
+      if (runRef.current !== run) return;
+      if (!blob) {
+        sayWithBrowser();
+        return;
+      }
+      const audio = new Audio(URL.createObjectURL(blob));
+      audio.volume = 1;
+      audio.onended = () => {
+        URL.revokeObjectURL(audio.src);
+        if (audioRef.current === audio) audioRef.current = null;
+        next();
+      };
+      audio.onerror = sayWithBrowser;
+      audioRef.current = audio;
       try {
-        const response = await fetch("/api/speak", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: spoken }),
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error("natural voice unavailable");
-        const blob = await response.blob();
-        if (!current()) return;
-        const url = URL.createObjectURL(blob);
-        urlRef.current = url;
-        const audio = new Audio(url);
-        audio.volume = 1;
-        audio.onended = finished;
-        audio.onerror = fallback;
-        audioRef.current = audio;
         await audio.play();
-        if (current()) setStatus("speaking");
+        if (runRef.current === run) setStatus("speaking");
       } catch {
-        fallback();
-      } finally {
-        window.clearTimeout(timer);
+        sayWithBrowser();
       }
     },
-    [release, supported]
+    []
   );
 
-  return { supported, preparing: status === "preparing", speaking: status === "speaking", speak, stop };
+  useEffect(() => {
+    playNextRef.current = playNext;
+  }, [playNext]);
+
+  const enqueue = useCallback(
+    (sentence: string) => {
+      const text = speakableText(sentence);
+      const controller = controllerRef.current;
+      if (!text || !controller || spokenCharsRef.current >= MAX_SPOKEN_CHARS) return;
+      spokenCharsRef.current += text.length;
+      queueRef.current.push({ text, audio: fetchAudio(text, controller.signal) });
+      setStatus((current) => (current === "idle" ? "preparing" : current));
+      if (!playingRef.current) void playNext(runRef.current);
+    },
+    [fetchAudio, playNext]
+  );
+
+  const begin = useCallback(() => {
+    if (!supported) return;
+    stop();
+    controllerRef.current = new AbortController();
+    activeRef.current = true;
+    finishedRef.current = false;
+    consumedRef.current = 0;
+    spokenCharsRef.current = 0;
+  }, [stop, supported]);
+
+  const feed = useCallback(
+    (fullText: string, final = false) => {
+      if (!activeRef.current) return;
+      const { ready, rest } = splitSentences(fullText.slice(consumedRef.current), final);
+      consumedRef.current = fullText.length - rest.length;
+      ready.forEach(enqueue);
+      if (final) {
+        finishedRef.current = true;
+        if (!playingRef.current && queueRef.current.length === 0) {
+          activeRef.current = false;
+          setStatus("idle");
+        }
+      }
+    },
+    [enqueue]
+  );
+
+  const finish = useCallback((fullText: string) => feed(fullText, true), [feed]);
+
+  const speak = useCallback(
+    (text: string) => {
+      begin();
+      finish(text);
+    },
+    [begin, finish]
+  );
+
+  return { supported, preparing: status === "preparing", speaking: status === "speaking", speak, stop, begin, feed, finish };
 }

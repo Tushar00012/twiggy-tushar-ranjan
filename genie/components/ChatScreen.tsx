@@ -13,6 +13,7 @@ import CartPanel from "./CartPanel";
 import GenieAvatar from "./GenieAvatar";
 import Markdown from "./Markdown";
 import OrderTracker from "./OrderTracker";
+import OrdersDialog, { type OrdersDialogHandle } from "./OrdersDialog";
 import PreferencesDialog from "./PreferencesDialog";
 import PreviewCard from "./PreviewCard";
 import ToolCallRow from "./ToolCallRow";
@@ -107,14 +108,16 @@ type ChatScreenProps = { profile: Profile; onLogout: () => void; onProfileChange
 export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatScreenProps) {
   const voiceTurn = useRef(false);
   const voiceRepliesRef = useRef(true);
-  const speakRef = useRef<(text: string) => void>(() => undefined);
+  const speechRef = useRef<ReturnType<typeof useSpeechOutput> | null>(null);
   const [transport] = useState(() => new DefaultChatTransport({ api: "/api/chat" }));
   const { messages, sendMessage, status, stop, error, regenerate } = useChat({
     transport,
     onFinish: ({ message, isAbort, isError }) => {
       const spoken = voiceTurn.current;
       voiceTurn.current = false;
-      if (spoken && !isAbort && !isError && voiceRepliesRef.current) speakRef.current(messageText(message));
+      if (!spoken) return;
+      if (!isAbort && !isError && voiceRepliesRef.current) speechRef.current?.finish(messageText(message));
+      else speechRef.current?.stop();
     },
   });
   const [input, setInput] = useState("");
@@ -123,6 +126,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   const bottomRef = useRef<HTMLDivElement>(null);
   const cartDialogRef = useRef<HTMLDialogElement>(null);
   const preferencesRef = useRef<HTMLDialogElement>(null);
+  const ordersRef = useRef<OrdersDialogHandle>(null);
   const [notice, setNotice] = useState("");
   const busy = status === "submitted" || status === "streaming";
   const speech = useSpeechOutput();
@@ -147,9 +151,15 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   }, [recording, voice]);
 
   useEffect(() => {
-    speakRef.current = speech.speak;
+    speechRef.current = speech;
     voiceRepliesRef.current = voiceReplies;
   });
+
+  useEffect(() => {
+    if (!voiceTurn.current || !voiceRepliesRef.current) return;
+    const last = messages[messages.length - 1];
+    if (last?.role === "assistant") speechRef.current?.feed(messageText(last));
+  }, [messages]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -186,6 +196,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
     if (!value || busy) return;
     speech.stop();
     voiceTurn.current = viaVoice;
+    if (viaVoice && voiceReplies) speech.begin();
     sendMessage({ text: value }, { body: { voice: viaVoice } });
     setInput("");
     requestAnimationFrame(resize);
@@ -274,7 +285,16 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
               className="flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-white px-3 py-2 text-sm font-semibold text-slate-800 ring-1 ring-[#EFE4CF] hover:bg-[#FFFBF3] focus-visible:outline-2 focus-visible:outline-[#1E7B34] md:hidden"
             >
               <span aria-hidden>⚙️</span>
-              <span className="sr-only">Edit your </span>Preferences
+              <span className="sr-only">Edit your </span>
+              <span className="max-[419px]:sr-only">Preferences</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => ordersRef.current?.open()}
+              className="flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-white px-3 py-2 text-sm font-semibold text-slate-800 ring-1 ring-[#EFE4CF] hover:bg-[#FFFBF3] focus-visible:outline-2 focus-visible:outline-[#1E7B34]"
+            >
+              <span aria-hidden>🧾</span>
+              <span className="sr-only sm:not-sr-only">My orders</span>
             </button>
             <button
               type="button"
@@ -483,6 +503,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
       </p>
 
       <PreferencesDialog key={JSON.stringify(profile)} ref={preferencesRef} profile={profile} onSaved={savePreferences} />
+      <OrdersDialog ref={ordersRef} />
 
       <dialog
         ref={cartDialogRef}

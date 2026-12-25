@@ -18,3 +18,11 @@ export const DIET_LABEL: Record<string, string> = {
   eggetarian: "Eggetarian",
   nonveg: "Non-veg",
 };
+
+const sameYear = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const withYear = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+export function dateTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  return (date.getFullYear() === now.getFullYear() ? sameYear : withYear).format(date);
+}

@@ -57,4 +57,5 @@ export type Order = {
   items: { dish_id: string; name: string; price: number; quantity: number }[];
   events: OrderEvent[];
   placed_at: string;
+  delivered_at?: string | null;
 };

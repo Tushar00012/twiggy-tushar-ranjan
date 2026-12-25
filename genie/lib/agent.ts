@@ -4,15 +4,41 @@ import { BACKEND_URL } from "./config";
 import { decidePlaceOrder } from "./gate";
 
 type Genie = { tools: Record<string, Tool>; close: () => Promise<void> };
+type Connection = { client: Awaited<ReturnType<typeof createMCPClient>>; tools: Record<string, Tool> };
 
-export async function createGenie(token: string, messages: UIMessage[]): Promise<Genie> {
+const CONNECTION_TTL_MS = 5 * 60_000;
+const connections = new Map<string, { connection: Promise<Connection>; expires: number }>();
+
+async function connect(token: string): Promise<Connection> {
   const client = await createMCPClient({
     transport: { type: "http", url: `${BACKEND_URL}/mcp`, headers: { Authorization: `Bearer ${token}` } },
   });
-  const tools = (await client.tools()) as Record<string, Tool>;
+  return { client, tools: (await client.tools()) as Record<string, Tool> };
+}
+
+function connectionFor(token: string): Promise<Connection> {
+  const now = Date.now();
+  const cached = connections.get(token);
+  if (cached && cached.expires > now) return cached.connection;
+  if (cached) void cached.connection.then(({ client }) => client.close()).catch(() => undefined);
+  const connection = connect(token);
+  connections.set(token, { connection, expires: now + CONNECTION_TTL_MS });
+  connection.catch(() => connections.delete(token));
+  return connection;
+}
+
+export function forgetAgent(token: string): void {
+  const cached = connections.get(token);
+  connections.delete(token);
+  if (cached) void cached.connection.then(({ client }) => client.close()).catch(() => undefined);
+}
+
+export async function createGenie(token: string, messages: UIMessage[]): Promise<Genie> {
+  const { tools: shared } = await connectionFor(token);
+  const tools: Record<string, Tool> = { ...shared };
   const turn = { previewed: false };
 
-  const preview = tools.preview_order;
+  const preview = shared.preview_order;
   if (preview?.execute) {
     const execute = preview.execute;
     tools.preview_order = {
@@ -25,7 +51,7 @@ export async function createGenie(token: string, messages: UIMessage[]): Promise
     };
   }
 
-  const place = tools.place_order;
+  const place = shared.place_order;
   if (place?.execute) {
     const execute = place.execute;
     tools.place_order = {
@@ -38,13 +64,5 @@ export async function createGenie(token: string, messages: UIMessage[]): Promise
     };
   }
 
-  let closed = false;
-  return {
-    tools,
-    close: async () => {
-      if (closed) return;
-      closed = true;
-      await client.close();
-    },
-  };
+  return { tools, close: async () => undefined };
 }

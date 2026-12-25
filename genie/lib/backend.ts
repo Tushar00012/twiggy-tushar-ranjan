@@ -16,9 +16,32 @@ export async function backendFetch(path: string, { token, method = "GET", body, 
   });
 }
 
+const PROFILE_TTL_MS = 60_000;
+const profiles = new Map<string, { profile: Profile; expires: number }>();
+
+export function rememberProfile(token: string, profile: Profile): void {
+  if (profiles.size > 500) {
+    const now = Date.now();
+    for (const [key, entry] of profiles) if (entry.expires < now) profiles.delete(key);
+  }
+  profiles.set(token, { profile, expires: Date.now() + PROFILE_TTL_MS });
+}
+
+export function forgetProfile(token: string): void {
+  profiles.delete(token);
+}
+
 export async function fetchProfile(token: string): Promise<Profile | null> {
+  const cached = profiles.get(token);
+  if (cached && cached.expires > Date.now()) return cached.profile;
   const response = await backendFetch("/api/me/profile", { token });
-  return response.ok ? ((await response.json()) as Profile) : null;
+  if (!response.ok) {
+    forgetProfile(token);
+    return null;
+  }
+  const profile = (await response.json()) as Profile;
+  rememberProfile(token, profile);
+  return profile;
 }
 
 export async function relay(response: Response): Promise<Response> {
