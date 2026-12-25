@@ -19,7 +19,7 @@ export type PreviewSnapshot = {
 
 export type LatestPreview = PreviewSnapshot & { messageIndex: number };
 
-export type ShownCart = { total: number; needsHighValueAck: boolean; fingerprint: string; itemCount: number; messageIndex: number };
+export type ShownCart = { total: number; needsHighValueAck: boolean; fingerprint: string; itemCount: number; messageIndex: number; sinceIndex: number };
 
 type PreviewLine = { dish_id?: unknown; quantity?: unknown; price?: unknown };
 
@@ -30,7 +30,8 @@ export function fingerprintOf(items: PreviewLine[], total: number): string {
   return `${lines.join(",")}|${total}`;
 }
 
-export function findLatestShownCart(messages: UIMessage[]): ShownCart | null {
+function shownCarts(messages: UIMessage[]): Omit<ShownCart, "sinceIndex">[] {
+  const found: Omit<ShownCart, "sinceIndex">[] = [];
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message.role !== "assistant") continue;
@@ -41,16 +42,32 @@ export function findLatestShownCart(messages: UIMessage[]): ShownCart | null {
       if (!cart) continue;
       const items = cart.items ?? [];
       const total = Number(cart.subtotal ?? 0);
-      return {
+      found.push({
         total,
         needsHighValueAck: Boolean(cart.needs_high_value_ack),
         fingerprint: fingerprintOf(items, total),
         itemCount: items.length,
         messageIndex: index,
-      };
+      });
     }
   }
-  return null;
+  return found;
+}
+
+export function findLatestShownCart(messages: UIMessage[]): ShownCart | null {
+  const [latest, ...earlier] = shownCarts(messages);
+  if (!latest) return null;
+  let sinceIndex = latest.messageIndex;
+  for (const cart of earlier) {
+    if (cart.fingerprint !== latest.fingerprint) break;
+    sinceIndex = cart.messageIndex;
+  }
+  return { ...latest, sinceIndex };
+}
+
+export function statesAmount(text: string, total: number): boolean {
+  const amounts = (text.replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+  return amounts.some((amount) => Math.round(amount) === Math.round(total));
 }
 
 export function previewSnapshot(data: Record<string, unknown>): PreviewSnapshot | null {
@@ -67,7 +84,7 @@ export function previewSnapshot(data: Record<string, unknown>): PreviewSnapshot 
 
 export type GateDecision =
   | { allow: true; input: { confirmation_id: string; high_value_ack: boolean } }
-  | { allow: false; reason: string };
+  | { allow: false; reason: string; retry?: boolean };
 
 function normalize(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -121,23 +138,24 @@ export function decidePlaceOrder(messages: UIMessage[], fresh: PreviewSnapshot |
     };
   }
   const last = lastUserMessage(messages);
-  const confirmations = confirmationsAfter(messages, shown.messageIndex);
+  const confirmations = confirmationsAfter(messages, shown.sinceIndex);
   if (!last || !isAffirmative(messageText(last)) || confirmations < 1) {
     return {
       allow: false,
       reason: "Blocked by Genie: the user has not explicitly said yes to the cart you showed. Ask 'Shall I place the order?' and wait.",
     };
   }
-  if (shown.needsHighValueAck && confirmations < 2) {
+  if (shown.needsHighValueAck && confirmations < 2 && !statesAmount(messageText(last), shown.total)) {
     return {
       allow: false,
-      reason: `Blocked by Genie: the total ₹${shown.total} is above ₹${HIGH_VALUE_LIMIT}. Ask the user to confirm this amount once more before placing the order.`,
+      reason: `Blocked by Genie: the total ₹${shown.total} is above ₹${HIGH_VALUE_LIMIT}. Ask once, naming the amount: 'Shall I place the order for ₹${shown.total}?' Their next yes is enough; do not ask again.`,
     };
   }
   if (!fresh) {
     return {
       allow: false,
       reason: "Blocked by Genie: call preview_order now to get a fresh confirmation for the current cart, then call place_order again.",
+      retry: true,
     };
   }
   if (fresh.fingerprint !== shown.fingerprint) {

@@ -59,7 +59,16 @@ function messageText(message: UIMessage): string {
   return message.parts.map((part) => (part.type === "text" ? part.text : "")).join(" ").trim();
 }
 
-type AssistantProps = { message: UIMessage; isLatest: boolean; busy: boolean; address: string; liveCart: Cart | null; onConfirm: () => void; onEdit: () => void };
+type AssistantProps = {
+  message: UIMessage;
+  isLatest: boolean;
+  busy: boolean;
+  address: string;
+  liveCart: Cart | null;
+  confirmedCart: Cart | null;
+  onConfirm: (text: string) => void;
+  onEdit: () => void;
+};
 
 function withLiveCart(summary: OrderSummary | null, live: Cart | null): OrderSummary | null {
   if (!summary || !live) return summary;
@@ -67,7 +76,7 @@ function withLiveCart(summary: OrderSummary | null, live: Cart | null): OrderSum
   return { ...summary, cart: live, total: live.subtotal, eta_minutes: live.eta_minutes ?? summary.eta_minutes, needs_high_value_ack: live.needs_high_value_ack };
 }
 
-function AssistantMessage({ message, isLatest, busy, address, liveCart, onConfirm, onEdit }: AssistantProps) {
+function AssistantMessage({ message, isLatest, busy, address, liveCart, confirmedCart, onConfirm, onEdit }: AssistantProps) {
   const cardIndex = lastCartPartIndex(message.parts);
   return (
     <div className="flex gap-3">
@@ -83,7 +92,7 @@ function AssistantMessage({ message, isLatest, busy, address, liveCart, onConfir
             ) : null;
           }
           if (part.type !== "dynamic-tool") return null;
-          const preview = index === cardIndex ? withLiveCart(summaryFrom(part, address), isLatest ? liveCart : null) : null;
+          const preview = index === cardIndex ? withLiveCart(summaryFrom(part, address), isLatest ? liveCart : confirmedCart) : null;
           const order = orderFrom(part);
           return (
             <div key={index} className="space-y-2">
@@ -134,6 +143,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   const [serverCart, setServerCart] = useState<Cart | null>(null);
   const cartEditedRef = useRef(false);
   const sendingRef = useRef(false);
+  const [confirmedCards, setConfirmedCards] = useState<Record<string, Cart>>({});
   const cartEdits = useCartEdits((saved) => {
     setServerCart(saved);
     cartEditedRef.current = true;
@@ -438,7 +448,11 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
                     busy={busy}
                     address={profile.address}
                     liveCart={cart}
-                    onConfirm={() => send("Yes, place the order")}
+                    confirmedCart={confirmedCards[message.id] ?? null}
+                    onConfirm={(text) => {
+                      if (cart && cart.items.length > 0) setConfirmedCards((current) => ({ ...current, [message.id]: cart }));
+                      void send(text);
+                    }}
                     onEdit={() => {
                       setInput("I'd like to change ");
                       inputRef.current?.focus();

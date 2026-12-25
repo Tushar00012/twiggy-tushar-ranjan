@@ -37,6 +37,7 @@ export async function POST(request: Request) {
     system: systemPrompt(profile, voice, body.cartEdited === true),
     messages: await convertToModelMessages(messages),
     tools: genie.tools,
+    prepareStep: genie.prepareStep,
     stopWhen: stepCountIs(MAX_AGENT_STEPS),
   };
 

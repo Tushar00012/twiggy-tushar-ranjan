@@ -4,7 +4,13 @@ import { BACKEND_URL } from "./config";
 import { decidePlaceOrder, previewSnapshot, type ConfirmedCart, type PreviewSnapshot } from "./gate";
 import { toolPayload } from "./payload";
 
-type Genie = { tools: Record<string, Tool>; close: () => Promise<void> };
+type Genie = {
+  tools: Record<string, Tool>;
+  prepareStep: () => { activeTools: string[] } | undefined;
+  close: () => Promise<void>;
+};
+
+const ORDER_TOOLS = new Set(["preview_order", "place_order"]);
 type Connection = { client: Awaited<ReturnType<typeof createMCPClient>>; tools: Record<string, Tool> };
 
 const CONNECTION_TTL_MS = 5 * 60_000;
@@ -37,7 +43,7 @@ export function forgetAgent(token: string): void {
 export async function createGenie(token: string, messages: UIMessage[], confirmed: ConfirmedCart | null = null): Promise<Genie> {
   const { tools: shared } = await connectionFor(token);
   const tools: Record<string, Tool> = { ...shared };
-  const turn: { fresh: PreviewSnapshot | null } = { fresh: null };
+  const turn: { fresh: PreviewSnapshot | null; waitingForUser: boolean } = { fresh: null, waitingForUser: false };
 
   const preview = shared.preview_order;
   if (preview?.execute) {
@@ -60,11 +66,17 @@ export async function createGenie(token: string, messages: UIMessage[], confirme
       ...place,
       execute: async (_input, options) => {
         const decision = decidePlaceOrder(messages, turn.fresh, confirmed);
-        if (!decision.allow) throw new Error(decision.reason);
+        if (!decision.allow) {
+          if (!decision.retry) turn.waitingForUser = true;
+          throw new Error(decision.reason);
+        }
         return execute(decision.input, options);
       },
     };
   }
 
-  return { tools, close: async () => undefined };
+  const prepareStep = () =>
+    turn.waitingForUser ? { activeTools: Object.keys(tools).filter((name) => !ORDER_TOOLS.has(name)) } : undefined;
+
+  return { tools, prepareStep, close: async () => undefined };
 }

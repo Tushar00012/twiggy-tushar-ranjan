@@ -165,7 +165,7 @@ export default function CartPanel({ cart, budget, className = "", onClose, onQua
         </div>
         {over && <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-800">⚠ {rupees(subtotal - budget)} over your usual budget</p>}
         {subtotal > HIGH_VALUE_LIMIT && (
-          <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">Above {rupees(HIGH_VALUE_LIMIT)}, Genie asks you to confirm twice</p>
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">Above {rupees(HIGH_VALUE_LIMIT)}, you&apos;ll confirm the exact amount before ordering</p>
         )}
       </div>
     </aside>
