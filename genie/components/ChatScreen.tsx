@@ -5,6 +5,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { DIET_LABEL, rupees } from "@/lib/format";
+import { useSpeechOutput, useVoiceRecorder } from "@/lib/speech";
 import { latestCart, orderFrom, previewFrom } from "@/lib/toolView";
 import type { Cart, Profile } from "@/lib/types";
 import mascot from "@/public/twiggy-genie.webp";
@@ -22,6 +23,25 @@ const SUGGESTIONS = [
   { icon: "🍛", text: "Biryani for two" },
   { icon: "✨", text: "Surprise me" },
 ];
+
+const VOICE_REPLIES_KEY = "twiggy.voiceReplies";
+
+function storedVoiceReplies(): boolean {
+  try {
+    return window.localStorage.getItem(VOICE_REPLIES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function MicIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="relative h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
+  );
+}
 
 function readableError(error: Error): string {
   try {
@@ -85,8 +105,18 @@ function Thinking() {
 type ChatScreenProps = { profile: Profile; onLogout: () => void; onProfileChange: (profile: Profile) => void };
 
 export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatScreenProps) {
+  const voiceTurn = useRef(false);
+  const voiceRepliesRef = useRef(true);
+  const speakRef = useRef<(text: string) => void>(() => undefined);
   const [transport] = useState(() => new DefaultChatTransport({ api: "/api/chat" }));
-  const { messages, sendMessage, status, stop, error, regenerate } = useChat({ transport });
+  const { messages, sendMessage, status, stop, error, regenerate } = useChat({
+    transport,
+    onFinish: ({ message, isAbort, isError }) => {
+      const spoken = voiceTurn.current;
+      voiceTurn.current = false;
+      if (spoken && !isAbort && !isError && voiceRepliesRef.current) speakRef.current(messageText(message));
+    },
+  });
   const [input, setInput] = useState("");
   const [serverCart, setServerCart] = useState<Cart | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -95,6 +125,31 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   const preferencesRef = useRef<HTMLDialogElement>(null);
   const [notice, setNotice] = useState("");
   const busy = status === "submitted" || status === "streaming";
+  const speech = useSpeechOutput();
+  const [voiceReplies, setVoiceReplies] = useState(storedVoiceReplies);
+  const voice = useVoiceRecorder({
+    onTranscript: (text) => {
+      setInput(text);
+      requestAnimationFrame(resize);
+      send(text, true);
+    },
+  });
+  const recording = voice.state === "recording";
+  const transcribing = voice.state === "transcribing";
+
+  useEffect(() => {
+    if (!recording) return;
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") voice.cancel();
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [recording, voice]);
+
+  useEffect(() => {
+    speakRef.current = speech.speak;
+    voiceRepliesRef.current = voiceReplies;
+  });
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -126,12 +181,33 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
     element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
   };
 
-  const send = (text: string) => {
+  const send = (text: string, viaVoice = false) => {
     const value = text.trim();
     if (!value || busy) return;
-    sendMessage({ text: value });
+    speech.stop();
+    voiceTurn.current = viaVoice;
+    sendMessage({ text: value }, { body: { voice: viaVoice } });
     setInput("");
     requestAnimationFrame(resize);
+  };
+
+  const toggleMic = () => {
+    if (recording) {
+      voice.stop();
+      return;
+    }
+    if (transcribing) return;
+    speech.stop();
+    void voice.start();
+  };
+
+  const toggleVoiceReplies = () => {
+    const next = !voiceReplies;
+    setVoiceReplies(next);
+    if (!next) speech.stop();
+    try {
+      window.localStorage.setItem(VOICE_REPLIES_KEY, next ? "on" : "off");
+    } catch {}
   };
 
   const onSubmit = (event: FormEvent) => {
@@ -237,7 +313,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
                     Hi{profile.name ? ` ${profile.name}` : ""}, what are you craving?
                   </h1>
                   <p className="mt-2 max-w-md text-[15px] text-slate-600">
-                    Ask in your own words, Hinglish works too. Genie only suggests dishes that are safe for you and always asks before ordering.
+                    Type or tap 🎤 and just say it, in English, Hindi or Hinglish. Genie only suggests dishes that are safe for you and always asks before ordering.
                   </p>
                   <div className="mt-6 grid w-full gap-2.5 sm:grid-cols-2">
                     {SUGGESTIONS.map((suggestion) => (
@@ -314,9 +390,37 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
                   }}
                   onKeyDown={onKeyDown}
                   rows={1}
-                  placeholder="e.g. spicy biryani under ₹300"
+                  placeholder={recording ? "Listening… bolo, kya khaana hai?" : transcribing ? "Writing down what you said…" : "e.g. spicy biryani under ₹300"}
                   className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[15px] text-slate-900 outline-none placeholder:text-slate-400"
                 />
+                {voice.supported && (
+                  <button
+                    type="button"
+                    onClick={toggleMic}
+                    aria-pressed={recording}
+                    aria-busy={transcribing}
+                    aria-label={recording ? "Stop and send voice message" : transcribing ? "Transcribing your voice message" : "Speak your order"}
+                    title={recording ? "Stop and send" : "Speak your order in English, Hindi or Hinglish"}
+                    className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E7B34] ${
+                      recording ? "bg-rose-600 text-white" : transcribing ? "cursor-wait bg-[#E5F3E7] text-[#1B5E2B]" : "bg-[#FEF0D6] text-slate-800 hover:bg-[#FDE3B5]"
+                    }`}
+                  >
+                    {recording && (
+                      <span
+                        aria-hidden
+                        className="absolute inset-0 rounded-xl bg-rose-500/35 transition-transform duration-100"
+                        style={{ transform: `scale(${1 + voice.level * 0.6})` }}
+                      />
+                    )}
+                    {transcribing ? (
+                      <span aria-hidden className="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                    ) : recording ? (
+                      <span aria-hidden className="relative h-3.5 w-3.5 rounded-[3px] bg-white" />
+                    ) : (
+                      <MicIcon />
+                    )}
+                  </button>
+                )}
                 {busy ? (
                   <button
                     type="button"
@@ -334,7 +438,37 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
                   </button>
                 )}
               </div>
-              <p className="mt-2 hidden text-center text-xs text-slate-500 sm:block">Enter to send · Shift + Enter for a new line · Genie always asks before placing an order</p>
+              <div className="mt-2 flex min-h-5 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                <span aria-live="polite" className={voice.error || recording ? "font-medium text-rose-700" : transcribing ? "font-medium text-[#1B5E2B]" : ""}>
+                  {voice.error ||
+                    (recording
+                      ? `🎙️ Listening 0:${String(voice.seconds).padStart(2, "0")} · sends when you pause · Esc to cancel`
+                      : transcribing
+                        ? "✍️ Understanding what you said…"
+                        : "")}
+                </span>
+                {voice.state === "idle" && !voice.error && <span className="hidden sm:inline">Enter to send · Genie always asks before placing an order</span>}
+                {speech.supported &&
+                  (speech.speaking || speech.preparing ? (
+                    <button
+                      type="button"
+                      onClick={speech.stop}
+                      className="rounded-full bg-[#E5F3E7] px-2.5 py-1 font-semibold text-[#1B5E2B] hover:bg-[#d5ecd9] focus-visible:outline-2 focus-visible:outline-[#1E7B34]"
+                    >
+                      {speech.preparing ? "🔊 Genie is getting ready to speak… · Stop" : "🔊 Genie is speaking · Stop"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={toggleVoiceReplies}
+                      aria-pressed={voiceReplies}
+                      title="When you speak to Genie, it reads its reply aloud"
+                      className="rounded-full px-2.5 py-1 font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#1E7B34]"
+                    >
+                      {voiceReplies ? "🔊 Spoken replies on" : "🔇 Spoken replies off"}
+                    </button>
+                  ))}
+              </div>
             </div>
           </form>
         </main>

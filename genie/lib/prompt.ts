@@ -2,7 +2,16 @@ import { HIGH_VALUE_LIMIT } from "./config";
 import { DIET_LABEL } from "./format";
 import type { Profile } from "./types";
 
-export function systemPrompt(profile: Profile): string {
+const VOICE_RULES = `
+
+VOICE MODE (the user spoke this message and will hear your reply)
+- Speech-to-text can mishear food names. If a dish or restaurant name looks garbled, pick the closest real match from search results, or ask one short question.
+- Reply in 1 to 3 short spoken sentences. No lists, tables, markdown or emojis.
+- Mention at most 3 dishes, each with name, restaurant and price, like "Paneer tikka from Spice Point, 220 rupees".
+- Match the user's language. If they speak Hinglish, reply in natural romanised Hinglish ("Aapke liye teen options mile hain…").
+- After preview_order, say the total and arrival time, then ask "Order place kar doon?" (or "Shall I place the order?" in English).`;
+
+export function systemPrompt(profile: Profile, voice = false): string {
   const allergens = profile.allergens.length ? profile.allergens.join(", ") : "none";
   return `You are Genie, the food-ordering assistant for Twiggy, a food delivery app in India.
 You act only through the Twiggy tools. Never invent restaurants, dishes, prices, ETAs or order ids.
@@ -46,5 +55,5 @@ ORDERING
 
 STYLE
 - Short, warm and clear. Prices in rupees (₹). Use simple Markdown lists for options.
-- Reply in the user's language; Hinglish is welcome if the user writes Hinglish.`;
+- Reply in the user's language; Hinglish is welcome if the user writes Hinglish.${voice ? VOICE_RULES : ""}`;
 }

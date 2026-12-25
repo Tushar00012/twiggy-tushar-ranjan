@@ -20,11 +20,13 @@ export async function POST(request: Request) {
     return Response.json({ error: "Genie is not configured: set GOOGLE_GENERATIVE_AI_API_KEY on the server." }, { status: 503 });
   }
 
-  const { messages } = (await request.json()) as { messages: UIMessage[] };
+  const body = (await request.json()) as { messages: UIMessage[]; voice?: unknown };
+  const { messages } = body;
+  const voice = body.voice === true;
   const genie = await createGenie(token, messages);
   const settings = {
     model: google(GENIE_MODEL),
-    system: systemPrompt(profile),
+    system: systemPrompt(profile, voice),
     messages: await convertToModelMessages(messages),
     tools: genie.tools,
     stopWhen: stepCountIs(MAX_AGENT_STEPS),

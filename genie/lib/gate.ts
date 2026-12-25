@@ -3,9 +3,11 @@ import { HIGH_VALUE_LIMIT } from "./config";
 import { toolPayload } from "./payload";
 
 const AFFIRMATIVE =
-  /^(yes|yeah|yea|yep|yup|y|ok|okay|okk|sure|confirm|confirmed|proceed|go ahead|go for it|do it|place it|place the order|place order|order it|book it|haan|han|haa|ha|ji|ji haan|haan ji|theek hai|thik hai|thik h|kar do|order kar do|chalo)\b/;
+  /^(yes|yeah|yea|yep|yup|y|ok|okay|okk|sure|confirm|confirmed|proceed|go ahead|go for it|do it|done|place it|place the order|place order|order it|book it|haan|han|haa|ha|hanji|haanji|ji|ji haan|haan ji|theek hai|thik hai|thik h|bilkul|zaroor|jaroor|pakka|chalega|kar do|kardo|karo|order kar do|order karo|place kar do|chalo)\b/;
 const HESITATION =
-  /\b(no|not|don't|dont|wait|cancel|change|instead|but|swap|remove|add|make|without|less|more|nahi|nahin|mat|ruko)\b/;
+  /\b(no|not|don't|dont|wait|cancel|change|instead|but|swap|remove|add|make|without|less|more|nahi|nahin|nhi|mat|ruko|aur|badlo|badal|hatao|hata|par|lekin)\b/;
+const AFFIRMATIVE_HINDI = /^(हाँ|हां|हा|जी|ठीक है|कर दो|करो|बिल्कुल|ज़रूर|जरूर)/;
+const HESITATION_HINDI = /(नहीं|नही|मत|रुको|और|बदल|हटा|लेकिन)/;
 
 export type LatestPreview = {
   confirmationId: string;
@@ -19,13 +21,13 @@ export type GateDecision =
   | { allow: false; reason: string };
 
 function normalize(text: string): string {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim();
+  return text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim();
 }
 
 export function isAffirmative(text: string): boolean {
   const value = normalize(text);
-  if (!value || HESITATION.test(value)) return false;
-  return AFFIRMATIVE.test(value);
+  if (!value || HESITATION.test(value) || HESITATION_HINDI.test(value)) return false;
+  return AFFIRMATIVE.test(value) || AFFIRMATIVE_HINDI.test(value);
 }
 
 export function messageText(message: UIMessage): string {
