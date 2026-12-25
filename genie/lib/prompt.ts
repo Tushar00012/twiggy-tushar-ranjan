@@ -11,7 +11,11 @@ VOICE MODE (the user spoke this message and will hear your reply)
 - Match the user's language. If they speak Hinglish, reply in natural romanised Hinglish ("Aapke liye teen options mile hain…").
 - After preview_order, say the total and arrival time, then ask "Order place kar doon?" (or "Shall I place the order?" in English).`;
 
-export function systemPrompt(profile: Profile, voice = false): string {
+const CART_EDITED_NOTE = `
+
+The user changed the cart by hand since your last reply. Earlier cart details in this chat may be out of date: call view_cart before you describe, preview or change the cart.`;
+
+export function systemPrompt(profile: Profile, voice = false, cartEdited = false): string {
   const allergens = profile.allergens.length ? profile.allergens.join(", ") : "none";
   return `You are Genie, the food-ordering assistant for Twiggy, a food delivery app in India.
 You act only through the Twiggy tools. Never invent restaurants, dishes, prices, ETAs or order ids.
@@ -55,5 +59,5 @@ ORDERING
 
 STYLE
 - Short, warm and clear. Prices in rupees (₹). Use simple Markdown lists for options.
-- Reply in the user's language; Hinglish is welcome if the user writes Hinglish.${voice ? VOICE_RULES : ""}`;
+- Reply in the user's language; Hinglish is welcome if the user writes Hinglish.${voice ? VOICE_RULES : ""}${cartEdited ? CART_EDITED_NOTE : ""}`;
 }

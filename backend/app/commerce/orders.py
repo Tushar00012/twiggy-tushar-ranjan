@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.constants import CANCELLABLE_STATUSES, CONFIRMATION_TTL_MINUTES, HIGH_VALUE_LIMIT, OrderStatus
 from app.db.models import Confirmation, Order, OrderEvent, OrderItem, Restaurant, User
 from app.policy import check_dish, confirmation_problem, needs_high_value_ack
-from app.schemas import OrderEventView, OrderLine, OrderView, PreviewResult
+from app.schemas import OrderEventView, OrderHistory, OrderLine, OrderView, PreviewResult
 from app.simulator import catch_up
 
 CONFIRMATION_MESSAGES = {
@@ -151,10 +151,15 @@ async def load_order(session: AsyncSession, user: User, order_id: str) -> Order:
 
 async def order_view(session: AsyncSession, order: Order) -> OrderView:
     restaurant = await session.get(Restaurant, order.restaurant_id)
+    return build_order_view(order, restaurant.name)
+
+
+def build_order_view(order: Order, restaurant_name: str) -> OrderView:
+    delivered = next((e.created_at for e in order.events if e.status == OrderStatus.DELIVERED), None)
     return OrderView(
         order_id=str(order.id),
         restaurant_id=order.restaurant_id,
-        restaurant_name=restaurant.name,
+        restaurant_name=restaurant_name,
         status=order.status,
         total=order.total,
         eta_minutes=order.eta_minutes,
@@ -162,7 +167,37 @@ async def order_view(session: AsyncSession, order: Order) -> OrderView:
         items=[OrderLine(dish_id=i.dish_id, name=i.name, price=i.price, quantity=i.qty) for i in order.items],
         events=[OrderEventView(status=e.status, at=e.created_at) for e in order.events],
         placed_at=order.created_at,
+        delivered_at=delivered,
     )
+
+
+async def load_user_orders(session: AsyncSession, user: User, limit: int) -> list[Order]:
+    return list(
+        await session.scalars(
+            select(Order)
+            .options(selectinload(Order.items), selectinload(Order.events))
+            .where(Order.user_id == user.id)
+            .order_by(Order.created_at.desc())
+            .limit(limit)
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+async def list_orders(
+    session: AsyncSession, user: User, limit: int = 20, now: datetime | None = None
+) -> OrderHistory:
+    orders = await load_user_orders(session, user, limit)
+    moment, tick = now or utc_now(), get_settings().sim_tick_seconds
+    moved = False
+    for order in orders:
+        moved |= bool(await catch_up(session, order.id, order.status, order.updated_at, moment, tick))
+    if moved:
+        await session.commit()
+        orders = await load_user_orders(session, user, limit)
+    ids = {order.restaurant_id for order in orders}
+    names = dict((await session.execute(select(Restaurant.id, Restaurant.name).where(Restaurant.id.in_(ids)))).all())
+    return OrderHistory(orders=[build_order_view(order, names[order.restaurant_id]) for order in orders])
 
 
 async def load_current_order(

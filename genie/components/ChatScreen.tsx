@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { DIET_LABEL, rupees } from "@/lib/format";
 import { useSpeechOutput, useVoiceRecorder } from "@/lib/speech";
+import { applyDrafts, useCartEdits } from "@/lib/cartEdits";
 import { latestCart, orderFrom, previewFrom } from "@/lib/toolView";
 import type { Cart, Profile } from "@/lib/types";
 import mascot from "@/public/twiggy-genie.webp";
@@ -13,7 +14,7 @@ import CartPanel from "./CartPanel";
 import GenieAvatar from "./GenieAvatar";
 import Markdown from "./Markdown";
 import OrderTracker from "./OrderTracker";
-import OrdersDialog, { type OrdersDialogHandle } from "./OrdersDialog";
+import OrdersPanel, { useOrders } from "./OrdersPanel";
 import PreferencesDialog from "./PreferencesDialog";
 import PreviewCard from "./PreviewCard";
 import ToolCallRow from "./ToolCallRow";
@@ -113,6 +114,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   const { messages, sendMessage, status, stop, error, regenerate } = useChat({
     transport,
     onFinish: ({ message, isAbort, isError }) => {
+      setOrdersVersion((version) => version + 1);
       const spoken = voiceTurn.current;
       voiceTurn.current = false;
       if (!spoken) return;
@@ -122,11 +124,18 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   });
   const [input, setInput] = useState("");
   const [serverCart, setServerCart] = useState<Cart | null>(null);
+  const cartEditedRef = useRef(false);
+  const cartEdits = useCartEdits((saved) => {
+    setServerCart(saved);
+    cartEditedRef.current = true;
+  });
+  const { editCount } = cartEdits;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const cartDialogRef = useRef<HTMLDialogElement>(null);
   const preferencesRef = useRef<HTMLDialogElement>(null);
-  const ordersRef = useRef<OrdersDialogHandle>(null);
+  const [ordersVersion, setOrdersVersion] = useState(0);
+  const orders = useOrders(ordersVersion);
   const [notice, setNotice] = useState("");
   const busy = status === "submitted" || status === "streaming";
   const speech = useSpeechOutput();
@@ -164,22 +173,24 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   useEffect(() => {
     if (status !== "ready") return;
     let cancelled = false;
+    const editsAtStart = editCount();
     fetch("/api/cart")
       .then((response) => (response.ok ? response.json() : null))
       .then((cart) => {
-        if (!cancelled && cart) setServerCart(cart as Cart);
+        if (!cancelled && cart && editCount() === editsAtStart) setServerCart(cart as Cart);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [status, messages.length]);
+  }, [status, messages.length, editCount]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, status]);
 
-  const cart = busy ? latestCart(messages) ?? serverCart : serverCart ?? latestCart(messages);
+  const baseCart = busy ? latestCart(messages) ?? serverCart : serverCart ?? latestCart(messages);
+  const cart = applyDrafts(baseCart, cartEdits.drafts);
   const lastMessage = messages[messages.length - 1];
   const announcement = status === "ready" && lastMessage?.role === "assistant" ? messageText(lastMessage).slice(0, 400) : "";
   const cartCount = (cart?.items ?? []).reduce((sum, item) => sum + item.quantity, 0);
@@ -197,7 +208,9 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
     speech.stop();
     voiceTurn.current = viaVoice;
     if (viaVoice && voiceReplies) speech.begin();
-    sendMessage({ text: value }, { body: { voice: viaVoice } });
+    const cartEdited = cartEditedRef.current;
+    cartEditedRef.current = false;
+    sendMessage({ text: value }, { body: { voice: viaVoice, cartEdited } });
     setInput("");
     requestAnimationFrame(resize);
   };
@@ -255,7 +268,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   ];
 
   return (
-    <div className="flex h-dvh flex-col bg-[#FEF8EC]">
+    <div className="relative flex h-dvh flex-col overflow-hidden bg-[#FEF8EC]">
       <header className="border-b border-[#EFE4CF] bg-[#FEF8EC]/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1440px] items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-6">
           <GenieAvatar size={36} />
@@ -290,20 +303,12 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
             </button>
             <button
               type="button"
-              onClick={() => ordersRef.current?.open()}
-              className="flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-white px-3 py-2 text-sm font-semibold text-slate-800 ring-1 ring-[#EFE4CF] hover:bg-[#FFFBF3] focus-visible:outline-2 focus-visible:outline-[#1E7B34]"
-            >
-              <span aria-hidden>🧾</span>
-              <span className="sr-only sm:not-sr-only">My orders</span>
-            </button>
-            <button
-              type="button"
               onClick={() => cartDialogRef.current?.showModal()}
               className="relative flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-white px-3 py-2 text-sm font-semibold text-slate-800 ring-1 ring-[#EFE4CF] hover:bg-[#FFFBF3] focus-visible:outline-2 focus-visible:outline-[#1E7B34] lg:hidden"
             >
               <span aria-hidden>🛍️</span>
               {cartCount > 0 ? `${cartCount} · ${rupees(cart?.subtotal ?? 0)}` : "Cart"}
-              <span className="sr-only">, open your cart</span>
+              <span className="sr-only">, open your cart and past orders</span>
             </button>
             <button
               type="button"
@@ -318,7 +323,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
 
       <div className="mx-auto grid min-h-0 w-full max-w-[1440px] flex-1 gap-4 p-3 sm:p-4 lg:grid-cols-[1fr_360px] lg:gap-5 lg:p-5">
         <main className="flex min-h-0 flex-col overflow-hidden rounded-3xl bg-white shadow-[0_10px_40px_-20px_rgba(27,94,43,0.25)] ring-1 ring-black/5">
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="relative min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6">
               {notice && (
                 <p role="status" className="rounded-2xl bg-[#E5F3E7] px-4 py-3 text-sm font-medium text-[#1B5E2B] ring-1 ring-[#1E7B34]/20">
@@ -493,8 +498,9 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
           </form>
         </main>
 
-        <div className="hidden min-h-0 lg:block">
-          <CartPanel cart={cart} budget={profile.budget} />
+        <div className="-m-1 hidden min-h-0 flex-col gap-4 overflow-y-auto p-1 lg:flex">
+          <CartPanel cart={cart} budget={profile.budget} onQuantityChange={cartEdits.change} error={cartEdits.error} />
+          <OrdersPanel state={orders.state} onRetry={orders.retry} />
         </div>
       </div>
 
@@ -503,7 +509,6 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
       </p>
 
       <PreferencesDialog key={JSON.stringify(profile)} ref={preferencesRef} profile={profile} onSaved={savePreferences} />
-      <OrdersDialog ref={ordersRef} />
 
       <dialog
         ref={cartDialogRef}
@@ -513,7 +518,16 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
         }}
         className="m-0 mt-auto max-h-[85dvh] w-full max-w-none rounded-t-3xl bg-transparent p-0 backdrop:bg-black/40 sm:m-auto sm:max-w-md sm:rounded-3xl"
       >
-        <CartPanel cart={cart} budget={profile.budget} className="max-h-[85dvh] rounded-b-none sm:rounded-b-3xl" onClose={() => cartDialogRef.current?.close()} />
+        <div className="max-h-[85dvh] space-y-3 overflow-y-auto rounded-t-3xl bg-[#FEF8EC] p-3 sm:rounded-3xl">
+          <CartPanel
+            cart={cart}
+            budget={profile.budget}
+            onClose={() => cartDialogRef.current?.close()}
+            onQuantityChange={cartEdits.change}
+            error={cartEdits.error}
+          />
+          <OrdersPanel state={orders.state} onRetry={orders.retry} />
+        </div>
       </dialog>
     </div>
   );

@@ -253,3 +253,8 @@ class OrderView(BaseModel):
     items: list[OrderLine]
     events: list[OrderEventView]
     placed_at: datetime
+    delivered_at: datetime | None = None
+
+
+class OrderHistory(BaseModel):
+    orders: list[OrderView]

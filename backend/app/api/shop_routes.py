@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.auth import current_user, current_user_header_or_query
 from app.commerce.cart import add_to_cart, set_quantity, view_cart
 from app.commerce.catalog import get_menu, search_restaurants
-from app.commerce.orders import cancel_order, place_order, preview_order, track_order
+from app.commerce.orders import cancel_order, list_orders, place_order, preview_order, track_order
 from app.config import get_settings
 from app.constants import OrderStatus
 from app.db.models import User
@@ -19,6 +19,7 @@ from app.schemas import (
     CartChange,
     CartView,
     MenuResult,
+    OrderHistory,
     OrderView,
     PlaceOrderRequest,
     PreviewResult,
@@ -89,6 +90,15 @@ async def place(
     request: PlaceOrderRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
 ) -> OrderView:
     return await place_order(session, user, request.confirmation_id, request.high_value_ack)
+
+
+@router.get("/orders", response_model=OrderHistory, tags=["orders"])
+async def history(
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> OrderHistory:
+    return await list_orders(session, user, limit)
 
 
 @router.get("/orders/{order_id}", response_model=OrderView, tags=["orders"])
