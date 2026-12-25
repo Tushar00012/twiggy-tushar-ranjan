@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
-import { dateTime, rupees, titleCase } from "@/lib/format";
+import { dateTime, rupees, shortOrderId, titleCase } from "@/lib/format";
 import type { Order } from "@/lib/types";
 
 export type OrdersState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; orders: Order[] };
@@ -47,13 +47,49 @@ export function useOrders(version: number) {
   return { state, retry };
 }
 
+function OrderId({ orderId }: { orderId: string }) {
+  const [copied, setCopied] = useState(false);
+  const short = shortOrderId(orderId);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(orderId);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-600">
+      <span>
+        Order <span className="font-mono font-semibold tracking-wide text-slate-800">#{short}</span>
+      </span>
+      <button
+        type="button"
+        onClick={() => void copy()}
+        title={orderId}
+        className="rounded-md px-1.5 py-0.5 font-semibold text-[#1E7B34] hover:bg-[#E5F3E7] focus-visible:outline-2 focus-visible:outline-[#1E7B34]"
+      >
+        {copied ? "Copied" : "Copy"}
+        <span className="sr-only"> full order ID {short}</span>
+      </button>
+      <span aria-live="polite" className="sr-only">
+        {copied ? "Order ID copied" : ""}
+      </span>
+    </p>
+  );
+}
+
 function OrderCard({ order }: { order: Order }) {
   const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
   return (
-    <li className="rounded-2xl bg-[#FBF7EF] p-3">
+    <li className="relative rounded-2xl bg-[#FBF7EF] p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="truncate text-sm font-bold text-slate-900">{order.restaurant_name}</h3>
+          <OrderId orderId={order.order_id} />
           <p className="mt-0.5 text-xs text-slate-500">Ordered {dateTime(order.placed_at)}</p>
         </div>
         <span

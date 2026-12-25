@@ -26,3 +26,7 @@ export function dateTime(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
   return (date.getFullYear() === now.getFullYear() ? sameYear : withYear).format(date);
 }
+
+export function shortOrderId(orderId: string): string {
+  return orderId.replace(/-/g, "").slice(0, 8).toUpperCase();
+}

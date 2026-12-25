@@ -55,7 +55,9 @@ export function useCartEdits(onSaved: (cart: Cart) => void) {
   const draftsRef = useRef<Drafts>({});
   const queue = useRef(new Map<string, Job>());
   const timers = useRef(new Map<string, number>());
-  const running = useRef(false);
+  const runRef = useRef<Promise<void> | null>(null);
+  const pumpRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const itemsRef = useRef(new Map<string, CartLine>());
   const onSavedRef = useRef(onSaved);
   const editsRef = useRef(0);
 
@@ -84,23 +86,33 @@ export function useCartEdits(onSaved: (cart: Cart) => void) {
     [writeDrafts]
   );
 
-  const pump = useCallback(async () => {
-    if (running.current) return;
-    running.current = true;
-    while (queue.current.size > 0) {
-      const [dishId, job] = queue.current.entries().next().value as [string, Job];
-      queue.current.delete(dishId);
-      const { cart, problem } = await saveQuantity(job.item, job.quantity);
-      if (cart) onSavedRef.current(cart);
-      if (settle(dishId, job.quantity) && problem) setError(problem);
-    }
-    running.current = false;
-    setSaving(timers.current.size > 0);
+  const pump = useCallback((): Promise<void> => {
+    if (runRef.current) return runRef.current;
+    const run = (async () => {
+      await Promise.resolve();
+      while (queue.current.size > 0) {
+        const [dishId, job] = queue.current.entries().next().value as [string, Job];
+        queue.current.delete(dishId);
+        const { cart, problem } = await saveQuantity(job.item, job.quantity);
+        if (cart) onSavedRef.current(cart);
+        if (settle(dishId, job.quantity) && problem) setError(problem);
+      }
+    })().finally(() => {
+      runRef.current = null;
+      if (queue.current.size > 0) void pumpRef.current();
+      else setSaving(timers.current.size > 0);
+    });
+    runRef.current = run;
+    return run;
   }, [settle]);
+  useEffect(() => {
+    pumpRef.current = pump;
+  }, [pump]);
 
   const change = useCallback(
     (item: CartLine, quantity: number) => {
       editsRef.current += 1;
+      itemsRef.current.set(item.dish_id, item);
       setError("");
       writeDrafts({ ...draftsRef.current, [item.dish_id]: quantity });
       setSaving(true);
@@ -118,7 +130,17 @@ export function useCartEdits(onSaved: (cart: Cart) => void) {
     [pump, writeDrafts]
   );
 
+  const flush = useCallback(async () => {
+    for (const [dishId, timer] of timers.current) {
+      window.clearTimeout(timer);
+      const item = itemsRef.current.get(dishId);
+      if (item) queue.current.set(dishId, { item, quantity: draftsRef.current[dishId] ?? item.quantity });
+    }
+    timers.current.clear();
+    await pump();
+  }, [pump]);
+
   const editCount = useCallback(() => editsRef.current, []);
 
-  return { drafts, change, error, saving, editCount };
+  return { drafts, change, error, saving, editCount, flush };
 }

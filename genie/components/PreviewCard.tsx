@@ -1,8 +1,8 @@
 import { HIGH_VALUE_LIMIT } from "@/lib/config";
 import { rupees } from "@/lib/format";
-import type { Preview } from "@/lib/types";
+import type { OrderSummary } from "@/lib/types";
 
-type Props = { preview: Preview; actionable: boolean; onConfirm: () => void; onEdit: () => void };
+type Props = { preview: OrderSummary; actionable: boolean; onConfirm: () => void; onEdit: () => void };
 
 export default function PreviewCard({ preview, actionable, onConfirm, onEdit }: Props) {
   return (

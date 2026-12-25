@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import { HIGH_VALUE_LIMIT } from "./config";
 import { toolPayload } from "./payload";
+import { cartFromPart } from "./toolView";
 
 const AFFIRMATIVE =
   /^(yes|yeah|yea|yep|yup|y|ok|okay|okk|sure|confirm|confirmed|proceed|go ahead|go for it|do it|done|place it|place the order|place order|order it|book it|haan|han|haa|ha|hanji|haanji|ji|ji haan|haan ji|theek hai|thik hai|thik h|bilkul|zaroor|jaroor|pakka|chalega|kar do|kardo|karo|order kar do|order karo|place kar do|chalo)\b/;
@@ -9,12 +10,60 @@ const HESITATION =
 const AFFIRMATIVE_HINDI = /^(हाँ|हां|हा|जी|ठीक है|कर दो|करो|बिल्कुल|ज़रूर|जरूर)/;
 const HESITATION_HINDI = /(नहीं|नही|मत|रुको|और|बदल|हटा|लेकिन)/;
 
-export type LatestPreview = {
+export type PreviewSnapshot = {
   confirmationId: string;
   total: number;
   needsHighValueAck: boolean;
-  messageIndex: number;
+  fingerprint: string;
 };
+
+export type LatestPreview = PreviewSnapshot & { messageIndex: number };
+
+export type ShownCart = { total: number; needsHighValueAck: boolean; fingerprint: string; itemCount: number; messageIndex: number };
+
+type PreviewLine = { dish_id?: unknown; quantity?: unknown; price?: unknown };
+
+export type ConfirmedCart = { fingerprint: string; total: number; needsHighValueAck: boolean };
+
+export function fingerprintOf(items: PreviewLine[], total: number): string {
+  const lines = items.map((line) => `${String(line.dish_id)}x${Number(line.quantity)}@${Number(line.price)}`).sort();
+  return `${lines.join(",")}|${total}`;
+}
+
+export function findLatestShownCart(messages: UIMessage[]): ShownCart | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role !== "assistant") continue;
+    for (let partIndex = message.parts.length - 1; partIndex >= 0; partIndex -= 1) {
+      const part = message.parts[partIndex];
+      if (part.type !== "dynamic-tool") continue;
+      const cart = cartFromPart(part);
+      if (!cart) continue;
+      const items = cart.items ?? [];
+      const total = Number(cart.subtotal ?? 0);
+      return {
+        total,
+        needsHighValueAck: Boolean(cart.needs_high_value_ack),
+        fingerprint: fingerprintOf(items, total),
+        itemCount: items.length,
+        messageIndex: index,
+      };
+    }
+  }
+  return null;
+}
+
+export function previewSnapshot(data: Record<string, unknown>): PreviewSnapshot | null {
+  if (typeof data.confirmation_id !== "string") return null;
+  const cart = (data.cart ?? {}) as { items?: PreviewLine[] };
+  const total = Number(data.total ?? 0);
+  return {
+    confirmationId: data.confirmation_id,
+    total,
+    needsHighValueAck: Boolean(data.needs_high_value_ack),
+    fingerprint: fingerprintOf(cart.items ?? [], total),
+  };
+}
 
 export type GateDecision =
   | { allow: true; input: { confirmation_id: string; high_value_ack: boolean } }
@@ -46,13 +95,9 @@ export function findLatestPreview(messages: UIMessage[]): LatestPreview | null {
       const part = message.parts[partIndex];
       if (part.type !== "dynamic-tool" || part.toolName !== "preview_order" || part.state !== "output-available") continue;
       const payload = toolPayload(part.output);
-      if (!payload.ok || typeof payload.data.confirmation_id !== "string") continue;
-      return {
-        confirmationId: payload.data.confirmation_id,
-        total: Number(payload.data.total ?? 0),
-        needsHighValueAck: Boolean(payload.data.needs_high_value_ack),
-        messageIndex: index,
-      };
+      const snapshot = payload.ok ? previewSnapshot(payload.data) : null;
+      if (!snapshot) continue;
+      return { ...snapshot, messageIndex: index };
     }
   }
   return null;
@@ -66,34 +111,43 @@ function lastUserMessage(messages: UIMessage[]): UIMessage | undefined {
   return [...messages].reverse().find((message) => message.role === "user");
 }
 
-export function decidePlaceOrder(messages: UIMessage[], previewedThisTurn: boolean): GateDecision {
-  if (previewedThisTurn) {
+export function decidePlaceOrder(messages: UIMessage[], fresh: PreviewSnapshot | null, confirmed: ConfirmedCart | null = null): GateDecision {
+  const shownInChat = findLatestShownCart(messages);
+  const shown = shownInChat && confirmed ? { ...shownInChat, ...confirmed } : shownInChat;
+  if (!shown || shown.itemCount === 0) {
     return {
       allow: false,
-      reason:
-        "Blocked by Genie: the preview was created in this turn, so the user has not seen it yet. Show the items, total and ETA, then ask 'Shall I place the order?' and wait for their reply.",
+      reason: "Blocked by Genie: show the user their cart (items, total, ETA and address) and wait for an explicit yes before ordering.",
     };
   }
-  const preview = findLatestPreview(messages);
-  if (!preview) {
-    return { allow: false, reason: "Blocked by Genie: call preview_order first, show it to the user and wait for an explicit yes." };
-  }
   const last = lastUserMessage(messages);
-  const confirmations = confirmationsAfter(messages, preview.messageIndex);
+  const confirmations = confirmationsAfter(messages, shown.messageIndex);
   if (!last || !isAffirmative(messageText(last)) || confirmations < 1) {
     return {
       allow: false,
-      reason: "Blocked by Genie: the user has not explicitly said yes to the latest preview. Ask 'Shall I place the order?' and wait.",
+      reason: "Blocked by Genie: the user has not explicitly said yes to the cart you showed. Ask 'Shall I place the order?' and wait.",
     };
   }
-  if (preview.needsHighValueAck && confirmations < 2) {
+  if (shown.needsHighValueAck && confirmations < 2) {
     return {
       allow: false,
-      reason: `Blocked by Genie: the total ₹${preview.total} is above ₹${HIGH_VALUE_LIMIT}. Ask the user to confirm this amount once more before placing the order.`,
+      reason: `Blocked by Genie: the total ₹${shown.total} is above ₹${HIGH_VALUE_LIMIT}. Ask the user to confirm this amount once more before placing the order.`,
+    };
+  }
+  if (!fresh) {
+    return {
+      allow: false,
+      reason: "Blocked by Genie: call preview_order now to get a fresh confirmation for the current cart, then call place_order again.",
+    };
+  }
+  if (fresh.fingerprint !== shown.fingerprint) {
+    return {
+      allow: false,
+      reason: `Blocked by Genie: the cart changed after the user approved it (approved ₹${shown.total}, now ₹${fresh.total}). Do not place the order. Tell the user their cart changed, show the new items, total and ETA, and ask 'Shall I place the order?'`,
     };
   }
   return {
     allow: true,
-    input: { confirmation_id: preview.confirmationId, high_value_ack: preview.needsHighValueAck },
+    input: { confirmation_id: fresh.confirmationId, high_value_ack: fresh.needsHighValueAck },
   };
 }

@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import { rupees } from "./format";
 import { toolPayload, type ToolPayload } from "./payload";
-import type { Cart, Order, Preview } from "./types";
+import type { Cart, Order, OrderSummary, Preview } from "./types";
 
 export type ToolPart = Extract<UIMessage["parts"][number], { type: "dynamic-tool" }>;
 
@@ -96,7 +96,7 @@ export function viewTool(part: ToolPart): ToolView {
   return { ...summarize(part.toolName, payload.data), payload };
 }
 
-function cartFromPart(part: ToolPart): Cart | null {
+export function cartFromPart(part: ToolPart): Cart | null {
   if (part.state !== "output-available") return null;
   const payload = toolPayload(part.output);
   if (!payload.ok) return null;
@@ -123,10 +123,26 @@ export function latestCart(messages: UIMessage[]): Cart | null {
   return latestCartUpdate(messages)?.cart ?? null;
 }
 
-export function previewFrom(part: ToolPart): Preview | null {
-  if (part.toolName !== "preview_order" || part.state !== "output-available") return null;
-  const payload = toolPayload(part.output);
-  return payload.ok && typeof payload.data.confirmation_id === "string" ? (payload.data as unknown as Preview) : null;
+export function summaryFrom(part: ToolPart, address: string): OrderSummary | null {
+  if (part.toolName !== "add_to_cart" && part.toolName !== "preview_order") return null;
+  const cart = cartFromPart(part);
+  if (!cart || cart.items.length === 0) return null;
+  const preview = part.toolName === "preview_order" ? (toolPayload(part.output) as { ok: true; data: Partial<Preview> }).data : {};
+  return {
+    cart,
+    total: preview.total ?? cart.subtotal,
+    eta_minutes: preview.eta_minutes ?? cart.eta_minutes ?? 0,
+    delivery_address: preview.delivery_address ?? address,
+    needs_high_value_ack: preview.needs_high_value_ack ?? cart.needs_high_value_ack,
+  };
+}
+
+export function lastCartPartIndex(parts: UIMessage["parts"]): number {
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const part = parts[index];
+    if (part.type === "dynamic-tool" && cartFromPart(part)) return index;
+  }
+  return -1;
 }
 
 export function orderFrom(part: ToolPart): Order | null {

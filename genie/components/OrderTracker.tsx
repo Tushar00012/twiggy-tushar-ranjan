@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { rupees, titleCase } from "@/lib/format";
+import { rupees, shortOrderId, titleCase } from "@/lib/format";
 import type { Order } from "@/lib/types";
 
 const FLOW = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
@@ -27,7 +27,7 @@ export default function OrderTracker({ initial }: { initial: Order }) {
     <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-sm">
       <div className="mb-3 flex items-center justify-between gap-2">
         <span className="font-semibold text-slate-900">
-          Order #{order.order_id.slice(0, 8)} · {order.restaurant_name}
+          Order #{shortOrderId(order.order_id)} · {order.restaurant_name}
         </span>
         <span className="shrink-0 text-xs tabular-nums text-slate-500">{rupees(order.total)}</span>
       </div>

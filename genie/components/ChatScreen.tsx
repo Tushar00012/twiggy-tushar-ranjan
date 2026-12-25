@@ -7,8 +7,9 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { DIET_LABEL, rupees } from "@/lib/format";
 import { useSpeechOutput, useVoiceRecorder } from "@/lib/speech";
 import { applyDrafts, useCartEdits } from "@/lib/cartEdits";
-import { latestCartUpdate, orderFrom, previewFrom } from "@/lib/toolView";
-import type { Cart, Profile } from "@/lib/types";
+import { fingerprintOf } from "@/lib/gate";
+import { lastCartPartIndex, latestCartUpdate, orderFrom, summaryFrom } from "@/lib/toolView";
+import type { Cart, OrderSummary, Profile } from "@/lib/types";
 import mascot from "@/public/twiggy-genie.webp";
 import CartPanel from "./CartPanel";
 import GenieAvatar from "./GenieAvatar";
@@ -58,9 +59,16 @@ function messageText(message: UIMessage): string {
   return message.parts.map((part) => (part.type === "text" ? part.text : "")).join(" ").trim();
 }
 
-type AssistantProps = { message: UIMessage; isLatest: boolean; busy: boolean; onConfirm: () => void; onEdit: () => void };
+type AssistantProps = { message: UIMessage; isLatest: boolean; busy: boolean; address: string; liveCart: Cart | null; onConfirm: () => void; onEdit: () => void };
 
-function AssistantMessage({ message, isLatest, busy, onConfirm, onEdit }: AssistantProps) {
+function withLiveCart(summary: OrderSummary | null, live: Cart | null): OrderSummary | null {
+  if (!summary || !live) return summary;
+  if (live.items.length === 0) return null;
+  return { ...summary, cart: live, total: live.subtotal, eta_minutes: live.eta_minutes ?? summary.eta_minutes, needs_high_value_ack: live.needs_high_value_ack };
+}
+
+function AssistantMessage({ message, isLatest, busy, address, liveCart, onConfirm, onEdit }: AssistantProps) {
+  const cardIndex = lastCartPartIndex(message.parts);
   return (
     <div className="flex gap-3">
       <GenieAvatar size={34} className="mt-0.5" />
@@ -75,7 +83,7 @@ function AssistantMessage({ message, isLatest, busy, onConfirm, onEdit }: Assist
             ) : null;
           }
           if (part.type !== "dynamic-tool") return null;
-          const preview = previewFrom(part);
+          const preview = index === cardIndex ? withLiveCart(summaryFrom(part, address), isLatest ? liveCart : null) : null;
           const order = orderFrom(part);
           return (
             <div key={index} className="space-y-2">
@@ -125,6 +133,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   const [input, setInput] = useState("");
   const [serverCart, setServerCart] = useState<Cart | null>(null);
   const cartEditedRef = useRef(false);
+  const sendingRef = useRef(false);
   const cartEdits = useCartEdits((saved) => {
     setServerCart(saved);
     cartEditedRef.current = true;
@@ -246,18 +255,28 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
     element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
   };
 
-  const send = (text: string, viaVoice = false) => {
+  const send = async (text: string, viaVoice = false) => {
     const value = text.trim();
-    if (!value || busy) return;
+    if (!value || busy || sendingRef.current) return;
+    sendingRef.current = true;
+    const onScreen = cart && cart.items.length > 0 ? cart : null;
+    const confirmedCart = onScreen
+      ? { fingerprint: fingerprintOf(onScreen.items, onScreen.subtotal), total: onScreen.subtotal, needsHighValueAck: onScreen.needs_high_value_ack }
+      : null;
     speech.stop();
     jumpToLatest(false);
-    voiceTurn.current = viaVoice;
-    if (viaVoice && voiceReplies) speech.begin();
-    const cartEdited = cartEditedRef.current;
-    cartEditedRef.current = false;
-    sendMessage({ text: value }, { body: { voice: viaVoice, cartEdited } });
     setInput("");
     requestAnimationFrame(resize);
+    voiceTurn.current = viaVoice;
+    if (viaVoice && voiceReplies) speech.begin();
+    try {
+      await cartEdits.flush();
+      const cartEdited = cartEditedRef.current;
+      cartEditedRef.current = false;
+      sendMessage({ text: value }, { body: { voice: viaVoice, cartEdited, confirmedCart } });
+    } finally {
+      sendingRef.current = false;
+    }
   };
 
   const toggleMic = () => {
@@ -417,6 +436,8 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
                     message={message}
                     isLatest={index === messages.length - 1}
                     busy={busy}
+                    address={profile.address}
+                    liveCart={cart}
                     onConfirm={() => send("Yes, place the order")}
                     onEdit={() => {
                       setInput("I'd like to change ");

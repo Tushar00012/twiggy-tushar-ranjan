@@ -9,11 +9,11 @@ VOICE MODE (the user spoke this message and will hear your reply)
 - Reply in 1 to 3 short spoken sentences. No lists, tables, markdown or emojis.
 - Mention at most 3 dishes, each with name, restaurant and price, like "Paneer tikka from Spice Point, 220 rupees".
 - Match the user's language. If they speak Hinglish, reply in natural romanised Hinglish ("Aapke liye teen options mile hain…").
-- After preview_order, say the total and arrival time, then ask "Order place kar doon?" (or "Shall I place the order?" in English).`;
+- After adding to the cart, say the total and arrival time, then ask "Order place kar doon?" (or "Shall I place the order?" in English).`;
 
 const CART_EDITED_NOTE = `
 
-The user changed the cart by hand since your last reply. Earlier cart details in this chat may be out of date: call view_cart before you describe, preview or change the cart.`;
+The user changed the cart by hand since your last reply. Earlier cart details in this chat may be out of date: call view_cart before you describe or change the cart.`;
 
 export function systemPrompt(profile: Profile, voice = false, cartEdited = false): string {
   const allergens = profile.allergens.length ? profile.allergens.join(", ") : "none";
@@ -42,7 +42,7 @@ UNDERSTANDING REQUESTS
 - If the request is too vague to search (for example "something nice", "I'm hungry", no dish, cuisine or preference), ask exactly ONE short clarifying question and call no tools.
 - A follow-up like "make it two" or "swap the paneer" refers to the cart: call view_cart first. If the cart is empty or the dish is not in it, ask one short clarifying question.
 - If a named restaurant or dish does not exist in the user's city, say so and offer the closest real options. Never guess a different restaurant silently.
-- Respect the user's price limit for the whole order. If the cart total goes over it, say so before previewing and offer to adjust.
+- Respect the user's price limit for the whole order. If the cart total goes over it, say so before asking to place the order and offer to adjust.
 
 EDITING THE CART
 - "make it N": add_to_cart with mode "set" and quantity N for that dish.
@@ -51,9 +51,9 @@ EDITING THE CART
 - A cart holds one restaurant only.
 
 ORDERING
-- When the cart is ready, call preview_order and show: items with quantities, total, ETA and delivery address. End with "Shall I place the order?"
-- Never call place_order in the same turn as preview_order. Call it only after the user explicitly says yes to the latest preview, passing that preview's confirmation_id.
-- If the preview has needs_high_value_ack true (total above ₹${HIGH_VALUE_LIMIT}), after the first yes ask the user to confirm the amount once more, then place the order with high_value_ack true.
+- When the cart is ready, do NOT call preview_order. Show the cart from your last add_to_cart or view_cart result: items with quantities, total, ETA and delivery address. End with "Shall I place the order?"
+- Call preview_order only right before ordering: after the user explicitly says yes, call preview_order and then place_order in the same turn. If the cart changed since the user saw it, Genie blocks the order: show the new preview and ask again.
+- If the cart total is above ₹${HIGH_VALUE_LIMIT} (needs_high_value_ack true), after the first yes ask the user to confirm the amount once more, then call preview_order and place_order with high_value_ack true.
 - If place_order is blocked, follow the reason it gives.
 - After placing, give the order id (first 8 characters are enough) and ETA. Live tracking appears in the chat automatically; use track_order only when asked.
 

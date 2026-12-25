@@ -1,7 +1,8 @@
 import { createMCPClient } from "@ai-sdk/mcp";
 import type { Tool, UIMessage } from "ai";
 import { BACKEND_URL } from "./config";
-import { decidePlaceOrder } from "./gate";
+import { decidePlaceOrder, previewSnapshot, type ConfirmedCart, type PreviewSnapshot } from "./gate";
+import { toolPayload } from "./payload";
 
 type Genie = { tools: Record<string, Tool>; close: () => Promise<void> };
 type Connection = { client: Awaited<ReturnType<typeof createMCPClient>>; tools: Record<string, Tool> };
@@ -33,10 +34,10 @@ export function forgetAgent(token: string): void {
   if (cached) void cached.connection.then(({ client }) => client.close()).catch(() => undefined);
 }
 
-export async function createGenie(token: string, messages: UIMessage[]): Promise<Genie> {
+export async function createGenie(token: string, messages: UIMessage[], confirmed: ConfirmedCart | null = null): Promise<Genie> {
   const { tools: shared } = await connectionFor(token);
   const tools: Record<string, Tool> = { ...shared };
-  const turn = { previewed: false };
+  const turn: { fresh: PreviewSnapshot | null } = { fresh: null };
 
   const preview = shared.preview_order;
   if (preview?.execute) {
@@ -45,7 +46,8 @@ export async function createGenie(token: string, messages: UIMessage[]): Promise
       ...preview,
       execute: async (input, options) => {
         const output = await execute(input, options);
-        turn.previewed = true;
+        const payload = toolPayload(output);
+        if (payload.ok) turn.fresh = previewSnapshot(payload.data) ?? turn.fresh;
         return output;
       },
     };
@@ -57,7 +59,7 @@ export async function createGenie(token: string, messages: UIMessage[]): Promise
     tools.place_order = {
       ...place,
       execute: async (_input, options) => {
-        const decision = decidePlaceOrder(messages, turn.previewed);
+        const decision = decidePlaceOrder(messages, turn.fresh, confirmed);
         if (!decision.allow) throw new Error(decision.reason);
         return execute(decision.input, options);
       },

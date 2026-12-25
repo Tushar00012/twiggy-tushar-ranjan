@@ -44,6 +44,8 @@ export type Preview = {
   instructions: string;
 };
 
+export type OrderSummary = Pick<Preview, "cart" | "total" | "eta_minutes" | "delivery_address" | "needs_high_value_ack">;
+
 export type OrderEvent = { status: string; at: string };
 
 export type Order = {
