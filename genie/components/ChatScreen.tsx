@@ -420,7 +420,11 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
                   <p className="mt-2 max-w-md text-[15px] text-slate-600">
                     Type or tap 🎤 and just say it, in English, Hindi or Hinglish. Genie only suggests dishes that are safe for you and always asks before ordering.
                   </p>
-                  <SuggestionChips fallback={SUGGESTIONS} onPick={(text) => void send(text)} />
+                  <SuggestionChips
+                    key={`${profile.city}|${profile.diet}|${profile.allergens.join(",")}|${profile.budget}`}
+                    fallback={SUGGESTIONS}
+                    onPick={(text) => void send(text)}
+                  />
                 </div>
               )}
 

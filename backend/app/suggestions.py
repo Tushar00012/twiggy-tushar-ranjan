@@ -128,7 +128,8 @@ def reason_for(name: str, slot: Slot, weather: WeatherNow | None) -> str:
     if weather and name in WEATHER_DISHES.get(weather.condition, ()):
         return WEATHER_LABELS[weather.condition][2]
     if name in slot.dishes:
-        return f"A {slot.label.lower()} favourite"
+        label = slot.label.lower()
+        return f"{'An' if label[0] in 'aeiou' else 'A'} {label} favourite"
     return "Top rated near you"
 
 
