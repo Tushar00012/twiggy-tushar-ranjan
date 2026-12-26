@@ -13,6 +13,7 @@ const LABELS: Record<string, string> = {
   search_restaurants: "Search restaurants",
   get_menu: "Get menu",
   get_suggestions: "Ideas for now",
+  get_usual_order: "Your usual",
   add_to_cart: "Update cart",
   view_cart: "View cart",
   preview_order: "Preview order",
@@ -46,6 +47,18 @@ function summarize(name: string, data: Data): { tone: ToolTone; summary: string 
       const parts = [`${results.length} restaurant${results.length === 1 ? "" : "s"}`];
       if (blocked.length) parts.push(`${blocked.length} unsafe match${blocked.length === 1 ? "" : "es"} hidden`);
       return { tone: "ok", summary: parts.join(" · ") };
+    }
+    case "get_usual_order": {
+      if (!data.found) return { tone: "ok", summary: "No usual yet" };
+      const items = (data.items as { allowed: boolean }[]) ?? [];
+      const kept = items.filter((item) => item.allowed).length;
+      const left = items.length - kept;
+      const place = String(data.restaurant_name ?? "");
+      if (!data.restaurant_open) return { tone: "ok", summary: `${place} · closed now` };
+      return {
+        tone: "ok",
+        summary: `${place} · ${kept} item${kept === 1 ? "" : "s"} · ₹${data.total}${left ? ` · ${left} left out` : ""}`,
+      };
     }
     case "get_suggestions": {
       const context = (data.context as { headline?: string }) ?? {};

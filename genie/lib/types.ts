@@ -81,3 +81,20 @@ export type Suggestions = {
   prompts: string[];
   note: string;
 };
+
+export type UsualItem = { dish_id: string; name: string; quantity: number; price: number; allowed: boolean; reasons: string[] };
+
+export type UsualOrder = {
+  found: boolean;
+  restaurant_id: string | null;
+  restaurant_name: string | null;
+  restaurant_open: boolean;
+  times_ordered: number;
+  last_ordered_at: string | null;
+  items: UsualItem[];
+  total: number;
+  eta_minutes: number | null;
+  over_budget: boolean;
+  prompt: string | null;
+  note: string;
+};

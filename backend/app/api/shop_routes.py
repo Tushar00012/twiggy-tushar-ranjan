@@ -15,8 +15,10 @@ from app.constants import OrderStatus
 from app.db.models import User
 from app.db.session import get_session, get_session_factory
 from app.suggestions import suggest
+from app.usuals import usual_order
 from app.schemas import (
     SuggestionResult,
+    UsualOrder,
     AddItemRequest,
     CartChange,
     CartView,
@@ -56,6 +58,11 @@ async def menu(
 @router.get("/suggestions", response_model=SuggestionResult, tags=["catalog"])
 async def suggestions(user: User = Depends(current_user), session: AsyncSession = Depends(get_session)) -> SuggestionResult:
     return await suggest(session, user)
+
+
+@router.get("/me/usual", response_model=UsualOrder, tags=["orders"])
+async def usual(user: User = Depends(current_user), session: AsyncSession = Depends(get_session)) -> UsualOrder:
+    return await usual_order(session, user)
 
 
 @router.get("/cart", response_model=CartView, tags=["cart"])

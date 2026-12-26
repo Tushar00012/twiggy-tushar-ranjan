@@ -314,3 +314,27 @@ class SuggestionResult(BaseModel):
     picks: list[SuggestionPick]
     prompts: list[str]
     note: str
+
+
+class UsualItem(BaseModel):
+    dish_id: str
+    name: str
+    quantity: int
+    price: int
+    allowed: bool
+    reasons: list[str]
+
+
+class UsualOrder(BaseModel):
+    found: bool
+    restaurant_id: str | None = None
+    restaurant_name: str | None = None
+    restaurant_open: bool = False
+    times_ordered: int = 0
+    last_ordered_at: datetime | None = None
+    items: list[UsualItem] = []
+    total: int = 0
+    eta_minutes: int | None = None
+    over_budget: bool = False
+    prompt: str | None = None
+    note: str

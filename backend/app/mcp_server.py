@@ -17,8 +17,9 @@ from app.commerce import cart, catalog, orders
 from app.commerce.errors import CommerceError
 from app.db.models import User
 from app.db.session import get_session_factory
-from app.schemas import CartChange, CartView, MenuResult, OrderView, PreviewResult, SearchFilters, SearchResult, SuggestionResult
+from app.schemas import CartChange, CartView, MenuResult, OrderView, PreviewResult, SearchFilters, SearchResult, SuggestionResult, UsualOrder
 from app.suggestions import suggest
+from app.usuals import usual_order
 
 MCP_PATH = "/mcp"
 
@@ -89,6 +90,15 @@ async def search_restaurants(
         limit=limit,
     )
     return await run_for_user(ctx, lambda session, user: catalog.search_restaurants(session, user, filters))
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_usual_order(ctx: Context) -> UsualOrder:
+    """The user's usual order, learned from their past orders in their current city: the restaurant they order
+    from most and the dishes they usually get, with quantities. Every dish is re-checked against the user's
+    current diet and allergies; unsafe ones come back with allowed=false and reasons. Use when the user asks
+    for their usual, to repeat an order or "same as last time", or when they are unsure what to eat."""
+    return await run_for_user(ctx, lambda session, user: usual_order(session, user))
 
 
 @mcp.tool(annotations=READ_ONLY)
