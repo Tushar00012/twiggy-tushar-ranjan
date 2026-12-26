@@ -18,6 +18,7 @@ import OrderTracker from "./OrderTracker";
 import OrdersPanel, { useOrders } from "./OrdersPanel";
 import PreferencesDialog from "./PreferencesDialog";
 import PreviewCard from "./PreviewCard";
+import SuggestionChips from "./SuggestionChips";
 import ToolCallRow from "./ToolCallRow";
 
 const SUGGESTIONS = [
@@ -153,6 +154,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   const scrollerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
+  const welcomeRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const [showJump, setShowJump] = useState(false);
   const cartDialogRef = useRef<HTMLDialogElement>(null);
@@ -221,11 +223,15 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
   }, [status, messages.length, editCount]);
 
   useEffect(() => {
+    welcomeRef.current = messages.length === 0;
+  }, [messages.length]);
+
+  useEffect(() => {
     const scroller = scrollerRef.current;
     const content = contentRef.current;
     if (!scroller || !content) return;
     const follow = () => {
-      if (pinnedRef.current) scroller.scrollTop = scroller.scrollHeight;
+      if (pinnedRef.current && !welcomeRef.current) scroller.scrollTop = scroller.scrollHeight;
     };
     const observer = new ResizeObserver(follow);
     observer.observe(content);
@@ -242,7 +248,7 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
     const atBottom = scroller.scrollHeight - top - scroller.clientHeight < 48;
     if (atBottom) pinnedRef.current = true;
     else if (movedUp) pinnedRef.current = false;
-    setShowJump(!pinnedRef.current);
+    setShowJump(!pinnedRef.current && !welcomeRef.current);
   };
 
   const jumpToLatest = (smooth = true) => {
@@ -407,28 +413,14 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
 
               {messages.length === 0 && (
                 <div className="flex flex-col items-center pb-4 pt-2 text-center">
-                  <Image src={mascot} alt="" priority className="h-40 w-40 sm:h-48 sm:w-48" />
+                  <Image src={mascot} alt="" priority className="h-32 w-32 sm:h-40 sm:w-40" />
                   <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
                     Hi{profile.name ? ` ${profile.name}` : ""}, what are you craving?
                   </h1>
                   <p className="mt-2 max-w-md text-[15px] text-slate-600">
                     Type or tap 🎤 and just say it, in English, Hindi or Hinglish. Genie only suggests dishes that are safe for you and always asks before ordering.
                   </p>
-                  <div className="mt-6 grid w-full gap-2.5 sm:grid-cols-2">
-                    {SUGGESTIONS.map((suggestion) => (
-                      <button
-                        key={suggestion.text}
-                        type="button"
-                        onClick={() => send(suggestion.text)}
-                        className="flex items-center gap-3 rounded-2xl border border-[#EFE4CF] bg-[#FFFCF6] p-3.5 text-left text-[15px] font-medium text-slate-800 transition hover:-translate-y-0.5 hover:border-[#1E7B34]/40 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E7B34]"
-                      >
-                        <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FEF0D6] text-xl">
-                          {suggestion.icon}
-                        </span>
-                        {suggestion.text}
-                      </button>
-                    ))}
-                  </div>
+                  <SuggestionChips fallback={SUGGESTIONS} onPick={(text) => void send(text)} />
                 </div>
               )}
 

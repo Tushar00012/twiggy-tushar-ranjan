@@ -280,3 +280,37 @@ class OrderView(BaseModel):
 
 class OrderHistory(BaseModel):
     orders: list[OrderView]
+
+
+class WeatherNow(BaseModel):
+    temperature_c: int
+    condition: Literal["rain", "hot", "cold", "pleasant"]
+    is_day: bool = True
+
+
+class SuggestionContext(BaseModel):
+    slot: str
+    slot_label: str
+    local_time: str
+    city: str
+    weather: WeatherNow | None = None
+    headline: str
+    mood: str | None = None
+
+
+class SuggestionPick(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    dish_id: str
+    dish_name: str
+    price: int
+    rating: float
+    eta_minutes: int
+    reason: str
+
+
+class SuggestionResult(BaseModel):
+    context: SuggestionContext
+    picks: list[SuggestionPick]
+    prompts: list[str]
+    note: str

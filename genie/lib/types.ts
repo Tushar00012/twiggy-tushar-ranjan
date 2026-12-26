@@ -61,3 +61,23 @@ export type Order = {
   placed_at: string;
   delivered_at?: string | null;
 };
+
+export type WeatherNow = { temperature_c: number; condition: "rain" | "hot" | "cold" | "pleasant"; is_day: boolean };
+
+export type SuggestionPick = {
+  restaurant_id: string;
+  restaurant_name: string;
+  dish_id: string;
+  dish_name: string;
+  price: number;
+  rating: number;
+  eta_minutes: number;
+  reason: string;
+};
+
+export type Suggestions = {
+  context: { slot: string; slot_label: string; local_time: string; city: string; weather: WeatherNow | null; headline: string; mood: string | null };
+  picks: SuggestionPick[];
+  prompts: string[];
+  note: string;
+};

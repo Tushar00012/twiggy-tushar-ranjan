@@ -17,7 +17,8 @@ from app.commerce import cart, catalog, orders
 from app.commerce.errors import CommerceError
 from app.db.models import User
 from app.db.session import get_session_factory
-from app.schemas import CartChange, CartView, MenuResult, OrderView, PreviewResult, SearchFilters, SearchResult
+from app.schemas import CartChange, CartView, MenuResult, OrderView, PreviewResult, SearchFilters, SearchResult, SuggestionResult
+from app.suggestions import suggest
 
 MCP_PATH = "/mcp"
 
@@ -88,6 +89,14 @@ async def search_restaurants(
         limit=limit,
     )
     return await run_for_user(ctx, lambda session, user: catalog.search_restaurants(session, user, filters))
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_suggestions(ctx: Context) -> SuggestionResult:
+    """Dish ideas for right now, based on the user's local time of day (breakfast, lunch, snacks,
+    dinner, late night) and current weather in their city (rain, heat, cold). Already filtered for
+    the user's diet, allergies and budget. Use when the user is unsure what to eat or asks for ideas."""
+    return await run_for_user(ctx, lambda session, user: suggest(session, user))
 
 
 @mcp.tool(annotations=READ_ONLY)

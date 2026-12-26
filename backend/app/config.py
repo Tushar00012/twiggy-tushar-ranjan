@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     mail_from: str = ""
     code_ttl_minutes: int = 10
+    weather_enabled: bool = True
     # NoDecode: let split_origins parse the comma-separated string instead of JSON
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
 

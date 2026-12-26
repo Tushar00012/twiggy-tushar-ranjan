@@ -12,6 +12,7 @@ export type ToolView = { tone: ToolTone; summary: string; payload: ToolPayload |
 const LABELS: Record<string, string> = {
   search_restaurants: "Search restaurants",
   get_menu: "Get menu",
+  get_suggestions: "Ideas for now",
   add_to_cart: "Update cart",
   view_cart: "View cart",
   preview_order: "Preview order",
@@ -45,6 +46,11 @@ function summarize(name: string, data: Data): { tone: ToolTone; summary: string 
       const parts = [`${results.length} restaurant${results.length === 1 ? "" : "s"}`];
       if (blocked.length) parts.push(`${blocked.length} unsafe match${blocked.length === 1 ? "" : "es"} hidden`);
       return { tone: "ok", summary: parts.join(" · ") };
+    }
+    case "get_suggestions": {
+      const context = (data.context as { headline?: string }) ?? {};
+      const picks = (data.picks as unknown[]) ?? [];
+      return { tone: "ok", summary: `${context.headline ?? "Ideas"} · ${picks.length} pick${picks.length === 1 ? "" : "s"}` };
     }
     case "get_menu": {
       const dishes = (data.dishes as { allowed: boolean }[]) ?? [];
