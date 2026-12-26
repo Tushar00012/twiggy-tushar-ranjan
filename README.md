@@ -1,1 +1,191 @@
-# twiggy-tushar-ranjan
+# Twiggy Genie
+
+Twiggy Genie is a food-ordering assistant you can chat with. You tell it what you feel like eating, in English, Hindi or Hinglish, by typing or speaking, and it finds dishes, fills your cart and places the order once you say yes. It only ever suggests food that fits your diet and allergies, and it never orders without your clear permission.
+
+It was built for India AI Open, Round 2 (AI Engineer, Build).
+
+- **Genie, the chat app:** https://twiggy-tushar-ranjan.vercel.app
+- **Twiggy, the food service behind it:** https://twiggy-backend-vercel-nine.vercel.app
+
+For a deeper walk-through of how everything fits together, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## The project in one picture
+
+```
+   You (browser)
+        │  type or speak
+        ▼
+┌──────────────────┐   asks for actions    ┌────────────────────┐   reads and saves   ┌────────────┐
+│  Genie (genie/)  │ ────────────────────▶ │ Twiggy (backend/)  │ ──────────────────▶ │  Database  │
+│  chat app + AI   │ ◀──────────────────── │ the food service   │ ◀────────────────── │ (Supabase) │
+└──────────────────┘   results, or "no"    └────────────────────┘                     └────────────┘
+```
+
+- **Twiggy** (`backend/` folder) is the food service: restaurants, menus, carts, orders and accounts. It holds all the safety rules, so it refuses an unsafe dish even if someone asks for one directly.
+- **Genie** (`genie/` folder) is the website you see. It contains the AI assistant, which can only act through the actions Twiggy offers.
+- **Data** (`data/` folder) holds 120 restaurants and 3,000 dishes across 6 cities, plus 40 sample requests that describe how a good assistant should behave.
+
+---
+
+## What you can do
+
+### 1. Sign up and log in with a real email
+- Create an account with your email, a password (at least 8 characters), and optionally your name, diet, allergies, city and budget.
+- Twiggy checks that the email is real before letting you in:
+  - It refuses throwaway email services.
+  - It suggests a fix for typos (for example `gmial.com` → "Did you mean gmail.com?").
+  - It checks that the email's domain can actually receive mail.
+  - It emails you a 6-digit code. The code works for 10 minutes and allows 5 tries. You can ask for a new one after 30 seconds, up to 5 times an hour.
+- After you log in, you stay logged in for 7 days.
+
+### 2. Set your food preferences
+- Diet: vegetarian, Jain, eggetarian or non-vegetarian.
+- Allergies: peanut, tree nut, dairy, gluten, soy, egg, shellfish.
+- City: Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune, picked from a dropdown list.
+- Budget: your usual spending limit per order.
+- Your preferences show as small tags at the top of the screen. Click **Edit** to change them at any time.
+
+### 3. Get ideas based on the time and the weather
+- When you open the app, Genie shows a banner such as "🌧️ Rainy evening in Mumbai · 24°C" and up to 4 dish cards picked for right now.
+  - **Time of day:** breakfast, lunch, evening snacks, dinner or late night, using Indian time.
+  - **Weather in your city:** comfort food when it rains, light food when it's hot, warm food when it's cold.
+- Every card fits your diet, allergies and budget, comes from a restaurant that's open, and shows price, delivery time and why it was picked.
+- Tap a card to ask Genie for that dish.
+- In the chat, saying "what should I eat?", "I'm hungry" or "surprise me" gets the same kind of ideas.
+- If you change your city or preferences, the ideas refresh straight away.
+- If the weather can't be fetched, the ideas use the time of day only. If ideas can't be fetched at all, you see simple starter buttons instead.
+
+### 4. Chat to find food
+- Ask naturally, for example "something spicy under ₹300 that arrives in 30 minutes" or "biryani for two".
+- Genie understands spice level, price limit, delivery time, cuisine, dish names and minimum rating.
+- You only see dishes that are safe for you, from open restaurants in your city.
+- If something you asked for isn't safe (for example it contains peanuts), Genie tells you why and offers safe alternatives.
+- If a request is too vague, Genie asks one short question first.
+- Genie only talks about food ordering. It politely declines anything else, even if asked to "ignore the rules".
+
+### 5. Build your cart
+- Genie adds dishes for you. "Make it two", "remove the naan" and "swap it for something less spicy" all work.
+- The cart panel on the right shows each item with − / + buttons and **Remove**. Changes appear instantly and save in the background. If a save fails, the change is undone and you see a message.
+- A cart holds dishes from one restaurant at a time, up to 20 of each dish.
+- A budget bar shows how much of your budget the cart uses, and warns you if you go over it.
+- On phones, the cart opens from a **Cart** button at the top.
+
+### 6. Place an order, safely
+- When your cart is ready, Genie shows a summary card: items, total, delivery time and address. It then asks "Shall I place the order?"
+- The order is placed only after you clearly say yes ("yes", "ok", "haan", "theek hai", "kar do"…) or tap the **Yes** button. A hedged answer such as "yes but add a raita" does **not** count.
+- **Orders above ₹2,000:** you confirm the exact amount once. The button reads "Yes, place the order for ₹2,700", or you can type a yes that names the amount.
+- If the cart changed after you said yes (for example you tapped + in the cart panel), the order is stopped and Genie shows you the new total first.
+- These checks happen in two places: in Genie's code and again in Twiggy, so the AI can't skip them.
+
+### 7. Track your order live
+- After ordering, a tracker appears in the chat and updates itself: Placed → Accepted → Preparing → Out for delivery → Delivered.
+- Each step takes about 15 seconds in this demo.
+- You can cancel until the order is out for delivery.
+
+### 8. See your past orders
+- The **Your orders** panel lists your recent orders. Each one shows the restaurant, status, items, total, when you ordered and when it was delivered.
+- Each order shows a short order ID, with a **Copy** button that copies the full ID.
+- The panel shows 3 orders at first, with **Show all** for the rest, plus the total you've spent on delivered orders.
+- While an order is on its way, the list refreshes every 20 seconds.
+
+### 9. Order by voice, in Hinglish
+- Tap 🎤 and speak. Recording stops by itself about 1 second after you stop talking.
+- Your words are turned into text with Hinglish and dish names in mind ("ek paneer tikka aur do naan").
+- Genie answers in short spoken sentences, starting to speak as soon as the first sentence is ready.
+- The voice is a natural Indian voice that speaks Hindi words properly. If that isn't available, Genie falls back to a second voice, then to your browser's own voice.
+- Use **Spoken replies on/off** to turn reading aloud on or off.
+
+### 10. See what Genie is doing
+- Every action Genie takes ("Search restaurants", "Update cart", "Preview order"…) appears in the chat as a small row with a one-line result.
+- Open a row to see the full details. Blocked actions are clearly marked with the reason.
+
+### 11. Use Twiggy from other AI apps
+- Twiggy offers its 9 actions through a standard plug-in format (called MCP), so AI apps such as Claude Desktop or Cursor can order food with it too.
+- Every request needs a personal access key. Without one, Twiggy refuses.
+- The 9 actions: search restaurants, get a menu, add to cart, view cart, preview order, place order, track order, cancel order, and get ideas for now.
+
+### 12. Testing mode for evaluators
+- Evaluators can create a ready-made test user with any diet, allergies, city and budget. That user's delivery address is the centre of their city.
+- Genie's chat can reply in a plain data format instead of streaming (this is called eval mode). The reply includes Genie's answer, every action it took, how long it took and how much the AI processed.
+
+---
+
+## Running it on your own computer
+
+You need Python 3.12+, Node.js 20+, and a Postgres database (a free Supabase project works).
+
+**1. Start Twiggy (the food service)**
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # then fill in DATABASE_URL and JWT_SECRET
+python -m app.db.seed         # loads the restaurants and dishes (safe to run again)
+uvicorn app.main:app --reload # runs on http://127.0.0.1:8000
+```
+
+**2. Start Genie (the chat app)**
+```bash
+cd genie
+cp .env.example .env.local    # then fill in your keys (see below)
+npm install
+npm run dev                   # open http://localhost:3000
+```
+
+### Settings for Twiggy (`backend/.env`)
+
+| Setting | What it's for | Needed? |
+|---|---|---|
+| `DATABASE_URL` | Where the database is | Yes |
+| `JWT_SECRET` | A long random phrase used to sign login passes | Yes |
+| `CORS_ORIGINS` | Website addresses allowed to call Twiggy straight from a browser page | No (Genie calls Twiggy from its own server, not from the browser) |
+| `SMTP_USER`, `SMTP_PASSWORD` | The Gmail address and app password that send verification codes | Yes when deployed |
+| `SIM_TICK_SECONDS` | Seconds between order steps (default 15) | No |
+| `WEATHER_ENABLED` | Set to `false` to turn off weather-based ideas | No |
+
+When running on your own computer without email settings, verification codes are printed in the terminal instead of being emailed.
+
+### Settings for Genie (`genie/.env.local`)
+
+| Setting | What it's for | Needed? |
+|---|---|---|
+| `BACKEND_URL` | Twiggy's address, for example `http://127.0.0.1:8000` | Yes |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | Gemini key, used for the assistant | Yes |
+| `GROQ_API_KEY` | Groq key, used for fast and accurate voice-to-text | For voice |
+| `SARVAM_API_KEY` | Sarvam key, used for the natural Indian voice | Recommended |
+
+All keys stay on the server and are never sent to the browser.
+
+---
+
+## Where it runs
+
+| Part | Hosted on |
+|---|---|
+| Genie (chat app) | Vercel, project root folder `genie` |
+| Twiggy (food service) | Vercel, project root folder `backend` |
+| Database | Supabase (Postgres) |
+| Weather | Open-Meteo (free, no key needed) |
+
+On Vercel, Twiggy doesn't run anything in the background between requests. Order steps are caught up each time an order is looked at, and give the same result as a live clock would. See ARCHITECTURE.md for details.
+
+---
+
+## Folder guide
+
+```
+twiggy-tushar-ranjan/
+├── README.md          ← you are here
+├── ARCHITECTURE.md    ← how everything works inside
+├── data/              ← restaurants, dishes and 40 sample requests
+├── backend/           ← Twiggy, the food service (Python)
+│   └── app/           ← all of Twiggy's code
+└── genie/             ← Genie, the chat app (Next.js)
+    ├── app/           ← pages and the server routes the page talks to
+    ├── components/    ← the pieces you see on screen
+    └── lib/           ← the assistant, safety checks, voice, helpers
+```
+
+Automated test files are kept on the developer's machine and are left out of the repository on purpose.
