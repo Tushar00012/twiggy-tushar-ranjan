@@ -1,0 +1,10 @@
+{
+  "name": "twiggy-tushar-ranjan",
+  "private": true,
+  "description": "Repo-level helper commands for Twiggy Genie. The apps live in backend/ and genie/.",
+  "scripts": {
+    "eval": "python3 eval/run_eval.py --concurrency 1 --update-readme",
+    "eval:debug": "python3 eval/run_eval.py --concurrency 1 --transcripts",
+    "eval:test": "cd eval && python3 -m pytest -q"
+  }
+}
