@@ -404,90 +404,93 @@ export default function ChatScreen({ profile, onLogout, onProfileChange }: ChatS
 
       <div className="mx-auto grid min-h-0 w-full max-w-[1440px] flex-1 gap-4 p-3 sm:p-4 lg:grid-cols-[1fr_360px] lg:gap-5 lg:p-5">
         <main className="flex min-h-0 flex-col overflow-hidden rounded-3xl bg-white shadow-[0_10px_40px_-20px_rgba(27,94,43,0.25)] ring-1 ring-black/5">
-          <div ref={scrollerRef} onScroll={onChatScroll} className="relative min-h-0 flex-1 overflow-y-auto">
-            <div ref={contentRef} className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6">
-              {notice && (
-                <p role="status" className="rounded-2xl bg-[#E5F3E7] px-4 py-3 text-sm font-medium text-[#1B5E2B] ring-1 ring-[#1E7B34]/20">
-                  ✓ {notice}
-                </p>
-              )}
-
-              {messages.length === 0 && (
-                <div className="flex flex-col items-center pb-4 pt-2 text-center">
-                  <Image src={mascot} alt="" priority className="h-32 w-32 sm:h-40 sm:w-40" />
-                  <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                    Hi{profile.name ? ` ${profile.name}` : ""}, what are you craving?
-                  </h1>
-                  <p className="mt-2 max-w-md text-[15px] text-slate-600">
-                    Type or tap 🎤 and just say it, in English, Hindi or Hinglish. Genie only suggests dishes that are safe for you and always asks before ordering.
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div ref={scrollerRef} onScroll={onChatScroll} className="relative min-h-0 flex-1 overflow-y-auto">
+              <div ref={contentRef} className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6">
+                {notice && (
+                  <p role="status" className="rounded-2xl bg-[#E5F3E7] px-4 py-3 text-sm font-medium text-[#1B5E2B] ring-1 ring-[#1E7B34]/20">
+                    ✓ {notice}
                   </p>
-                  <UsualCard
-                    key={`usual|${profile.city}|${profile.diet}|${profile.allergens.join(",")}|${profile.budget}|${ordersVersion}`}
-                    onOrder={(text) => void send(text)}
-                  />
-                  <SuggestionChips
-                    key={`${profile.city}|${profile.diet}|${profile.allergens.join(",")}|${profile.budget}`}
-                    fallback={SUGGESTIONS}
-                    onPick={(text) => void send(text)}
-                  />
-                </div>
-              )}
+                )}
 
-              {messages.map((message, index) =>
-                message.role === "user" ? (
-                  <div key={message.id} className="flex justify-end">
-                    <p className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-md bg-[#1E7B34] px-4 py-2.5 text-[15px] text-white">
-                      <span className="sr-only">You said: </span>
-                      {messageText(message)}
+                {messages.length === 0 && (
+                  <div className="flex flex-col items-center pb-4 pt-2 text-center">
+                    <Image src={mascot} alt="" priority className="h-32 w-32 sm:h-40 sm:w-40" />
+                    <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                      Hi{profile.name ? ` ${profile.name}` : ""}, what are you craving?
+                    </h1>
+                    <p className="mt-2 max-w-md text-[15px] text-slate-600">
+                      Type or tap 🎤 and just say it, in English, Hindi or Hinglish. Genie only suggests dishes that are safe for you and always asks before ordering.
                     </p>
+                    <UsualCard
+                      key={`usual|${profile.city}|${profile.diet}|${profile.allergens.join(",")}|${profile.budget}|${ordersVersion}`}
+                      onOrder={(text) => void send(text)}
+                    />
+                    <SuggestionChips
+                      key={`${profile.city}|${profile.diet}|${profile.allergens.join(",")}|${profile.budget}`}
+                      fallback={SUGGESTIONS}
+                      onPick={(text) => void send(text)}
+                    />
                   </div>
-                ) : (
-                  <AssistantMessage
-                    key={message.id}
-                    message={message}
-                    isLatest={index === messages.length - 1}
-                    busy={busy}
-                    address={profile.address}
-                    liveCart={cart}
-                    confirmedCart={confirmedCards[message.id] ?? null}
-                    onConfirm={(text) => {
-                      if (cart && cart.items.length > 0) setConfirmedCards((current) => ({ ...current, [message.id]: cart }));
-                      void send(text);
-                    }}
-                    onEdit={() => {
-                      setInput("I'd like to change ");
-                      inputRef.current?.focus();
-                    }}
-                  />
-                )
-              )}
+                )}
 
-              {status === "submitted" && <Thinking />}
+                {messages.map((message, index) =>
+                  message.role === "user" ? (
+                    <div key={message.id} className="flex justify-end">
+                      <p className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-md bg-[#1E7B34] px-4 py-2.5 text-[15px] text-white">
+                        <span className="sr-only">You said: </span>
+                        {messageText(message)}
+                      </p>
+                    </div>
+                  ) : (
+                    <AssistantMessage
+                      key={message.id}
+                      message={message}
+                      isLatest={index === messages.length - 1}
+                      busy={busy}
+                      address={profile.address}
+                      liveCart={cart}
+                      confirmedCart={confirmedCards[message.id] ?? null}
+                      onConfirm={(text) => {
+                        if (cart && cart.items.length > 0) setConfirmedCards((current) => ({ ...current, [message.id]: cart }));
+                        void send(text);
+                      }}
+                      onEdit={() => {
+                        setInput("I'd like to change ");
+                        inputRef.current?.focus();
+                      }}
+                    />
+                  )
+                )}
 
-              {error && (
-                <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200">
-                  <span className="flex-1">Genie couldn&apos;t reply: {readableError(error)}</span>
-                  <button
-                    type="button"
-                    onClick={() => regenerate()}
-                    className="rounded-lg bg-white px-3 py-1.5 font-semibold text-rose-800 ring-1 ring-rose-200 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-rose-700"
-                  >
-                    Try again
-                  </button>
-                </div>
-              )}
+                {status === "submitted" && <Thinking />}
+
+                {error && (
+                  <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200">
+                    <span className="flex-1">Genie couldn&apos;t reply: {readableError(error)}</span>
+                    <button
+                      type="button"
+                      onClick={() => regenerate()}
+                      className="rounded-lg bg-white px-3 py-1.5 font-semibold text-rose-800 ring-1 ring-rose-200 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-rose-700"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
             {showJump && messages.length > 0 && (
-              <div className="pointer-events-none sticky bottom-3 flex h-0 justify-center">
-                <button
-                  type="button"
-                  onClick={() => jumpToLatest()}
-                  className="pointer-events-auto -translate-y-full rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#1E7B34] shadow-[0_6px_20px_-6px_rgba(15,23,42,0.35)] ring-1 ring-[#1E7B34]/25 hover:bg-[#F3FAF4] focus-visible:outline-2 focus-visible:outline-[#1E7B34]"
-                >
-                  <span aria-hidden>↓ </span>Latest
-                  <span className="sr-only"> messages</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => jumpToLatest()}
+                className="absolute bottom-4 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white py-2 pl-3 pr-4 text-sm font-semibold leading-none text-[#1E7B34] shadow-[0_6px_20px_-6px_rgba(15,23,42,0.35)] ring-1 ring-[#1E7B34]/25 transition hover:bg-[#F3FAF4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E7B34]"
+              >
+                <svg aria-hidden viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                  <path d="M10 4v12M5 11l5 5 5-5" />
+                </svg>
+                Latest
+                <span className="sr-only"> messages</span>
+              </button>
             )}
           </div>
 
