@@ -476,15 +476,6 @@ sequenceDiagram
     Tw-->>Form: ✅ login pass → cookie for 7 days
 ```
 
-| Code rule | Value |
-|---|---|
-| Lasts | 10 minutes |
-| Wrong tries allowed | 5 |
-| Resend after | 30 seconds |
-| Most per hour | 5 |
-
-Without email settings on your own computer, codes are printed in the terminal. Accounts made before this existed count as verified. Files: `email_check.py`, `verification.py`, `mailer.py`, `genie/components/AuthForm.tsx`, `VerifyEmail.tsx`.
-
 ---
 
 ## 12. Voice in and out
